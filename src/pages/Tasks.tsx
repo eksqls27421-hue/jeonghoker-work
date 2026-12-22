@@ -2,11 +2,11 @@ import { useState } from "react";
 import { byDue, fmtDay, KIND, isLate, place, STATUS, useApp, myCompanies } from "../lib";
 import { Page, Tag, TaskList, TaskRow } from "../ui";
 
-export function Tasks({ company }: { company?: string }) {
+export function Tasks() {
   const a = useApp(), hq = a.role.side === "hq", cos = hq ? myCompanies(a) : [];
   const [q, setQ] = useState(""), [kind, setKind] = useState(""), [view, setView] = useState<"store" | "status">(hq ? "store" : "status"), [store, setStore] = useState<string | null>(null);
-  const co = cos.find((c) => c.id === company)?.id ?? "";
-  const list = a.tasks.filter((t) => (!co || t.company_id === co) && (!kind || t.kind === kind) && (!q.trim() || (t.title + place(a, t)).includes(q.trim())));
+  const co = a.co;
+  const list = a.tasks.filter((t) => (!kind || t.kind === kind) && (!q.trim() || (t.title + place(a, t)).includes(q.trim())));
   const open = list.filter((t) => t.status < 3);
   const groups = [
     ...a.stores.filter((s) => s.active && (co ? s.company_id === co : !hq || cos.some((c) => c.id === s.company_id))).map((s) => ({ id: s.id, name: s.name, items: open.filter((t) => t.store_id === s.id) })),
@@ -14,8 +14,7 @@ export function Tasks({ company }: { company?: string }) {
   ];
   const cur = groups.find((g) => g.id === store);
   return (
-    <Page title={hq ? "업무" : "우리 매장"} action={a.role.can_create && <button className="main" onClick={() => a.create(co ? { company_id: co } : undefined)}>{hq ? "업무 추가" : "본사에 요청하기"}</button>}>
-      {cos.length > 1 && <div className="chips" role="group" aria-label="회사"><a href="#/tasks" aria-current={!co}>전체</a>{cos.map((c) => <a key={c.id} href={`#/tasks/${c.id}`} aria-current={co === c.id}>{c.name}</a>)}</div>}
+    <Page title={hq ? "업무" : "우리 매장"} action={a.role.can_create && <button className="main" onClick={() => a.create()}>{hq ? "업무 추가" : "본사에 요청하기"}</button>}>
       <div className="filters"><input type="search" aria-label="검색" placeholder="제목, 매장, 거래처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="종류" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">종류 전체</option>{Object.entries(KIND).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
         {hq && <div className="seg" role="group" aria-label="보는 방식"><button aria-pressed={view === "store"} onClick={() => setView("store")}>매장별</button><button aria-pressed={view === "status"} onClick={() => setView("status")}>진행별</button></div>}</div>

@@ -31,9 +31,9 @@ export function Home() {
       {cur && <section className="panel"><h2>{cur.name}</h2>
         {["visit", "coming"].includes(cur.id) ? (cur.items.length ? <div className="list">{[...cur.items].sort((x, y) => x.visit_at!.localeCompare(y.visit_at!)).map((t) => <TaskRow key={t.id} t={t} note={`${cur.id === "coming" ? dayKey(t.visit_at!).slice(5).replace("-", "/") + " " : ""}${hm(t.visit_at!)} · ${place(a, t)}`} />)}</div> : <p className="empty">{cur.empty}</p>)
           : <TaskList items={cur.items} empty={cur.empty + "."} />}</section>}
-      {manages(a) && <section className="panel"><h2>회사별 진행</h2><div className="cos">{myCompanies(a).map((c) => {
+      {manages(a) && !a.co && myCompanies(a).length > 1 && <section className="panel"><h2>회사별 진행</h2><div className="cos">{myCompanies(a).map((c) => {
         const l = go.filter((t) => t.company_id === c.id), n = (s: number) => l.filter((t) => t.status === s).length;
-        return <a key={c.id} className="co" href={`#/tasks/${c.id}`}><b>{c.name}</b><span className="bar" aria-hidden="true">{[0, 1, 2].map((s) => n(s) > 0 && <i key={s} className={`s${s}`} style={{ flex: n(s) }} />)}</span><small>{l.length ? `요청 ${n(0)} · 진행 ${n(1)} · 확인 ${n(2)}` : "진행 중인 업무 없음"}</small></a>;
+        return <button key={c.id} className="co" onClick={() => a.setCo(c.id)}><b>{c.name}</b><span className="bar" aria-hidden="true">{[0, 1, 2].map((s) => n(s) > 0 && <i key={s} className={`s${s}`} style={{ flex: n(s) }} />)}</span><small>{l.length ? `요청 ${n(0)} · 진행 ${n(1)} · 확인 ${n(2)}` : "진행 중인 업무 없음"}</small></button>;
       })}</div></section>}
     </Page>
   );

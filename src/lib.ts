@@ -19,7 +19,8 @@ export const hm = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { t
 export const fmtTime = (iso: string) => `${fmtDay(dayKey(iso))} ${hm(iso)}`;
 export const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
-export type App = Base & { tasks: Task[]; reload: () => Promise<void>; run: (f: () => Promise<unknown>, done?: string) => Promise<boolean>; open: (id: number) => void; create: (preset?: Partial<Task>) => void };
+/** tasks는 맨 위에서 고른 회사(co)의 업무만. co가 비면 전체 */
+export type App = Base & { tasks: Task[]; co: string; setCo: (id: string) => void; reload: () => Promise<void>; run: (f: () => Promise<unknown>, done?: string) => Promise<boolean>; open: (id: number) => void; create: (preset?: Partial<Task>) => void };
 export const AppCtx = createContext<App>(null!);
 export const useApp = () => useContext(AppCtx);
 
