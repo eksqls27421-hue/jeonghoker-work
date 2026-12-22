@@ -55,9 +55,9 @@ function Talk({ t, d, chans, reload, open }: { t: Task; d: Detail; chans: Channe
 }
 function TalkBody({ t, d, chans, reload }: { t: Task; d: Detail; chans: Channel[]; reload: () => Promise<void> }) {
   const a = useApp(), [pick, setPick] = useState<Channel>(d.messages.filter((m) => m.author !== a.me.id).at(-1)?.channel ?? chans[0]), ch = chans.includes(pick) ? pick : chans[0], key = `${t.id}${ch}`;
-  const [text, setText] = useState(drafts.get(key) ?? ""), list = d.messages.filter((m) => m.channel === ch), end = useRef<HTMLDivElement>(null), n = d.messages.length, { reload: refresh, me } = a;
+  const [text, setText] = useState(drafts.get(key) ?? ""), list = d.messages.filter((m) => m.channel === ch), end = useRef<HTMLDivElement>(null), n = d.messages.length, { reload: refresh } = a;
   useEffect(() => { setText(drafts.get(key) ?? ""); }, [key]);
-  useEffect(() => { if (t.unread) markRead(t.id, me.id).then(refresh, () => {}); }, [t.id, t.unread, me.id, refresh]);
+  useEffect(() => { if (t.unread) markRead(t.id).then(refresh, () => {}); }, [t.id, t.unread, refresh]);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [n, ch]);
   const put = (v: string) => { setText(v); drafts.set(key, v); };
   return <>

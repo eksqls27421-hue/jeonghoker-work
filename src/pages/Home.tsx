@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { Task } from "../api";
-import { byDue, dayKey, hm, manages, myCompanies, place, today, useApp, won } from "../lib";
+import { byDue, dayKey, fmtDay, hm, homeDay, inCo, manages, myCompanies, place, roomName, storeCo, today, useApp, won } from "../lib";
+import { Alerts } from "./Alerts";
 import { Page, TaskList, TaskRow } from "../ui";
 
-type Tile = { id: string; name: string; tone: string; items: Task[]; hint: string; empty: string };
+type Tile = { id: string; name: string; tone: string; items: Task[]; hint: string; empty: string; /** 있으면 목록 대신 그 화면으로 간다 */ go?: string; n?: number };
 
 export function Home() {
   const a = useApp(), r = a.role, now = today(), go = a.tasks.filter((t) => t.status < 3), money = (n: number) => a.tasks.filter((t) => t.cost_status === n);
@@ -13,20 +14,26 @@ export function Home() {
   const visits = go.filter((t) => t.visit_at && dayKey(t.visit_at) === now), coming = go.filter((t) => t.visit_at && dayKey(t.visit_at) > now);
   const T = (id: string, name: string, tone: string, items: Task[], empty: string, hint = first(items, empty)): Tile => ({ id, name, tone, items, hint, empty });
   const visitTiles = [T("visit", "오늘 방문", "sky", visits, "오늘 방문이 없어요", visits.length ? visits.map((t) => hm(t.visit_at!)).sort()[0] + "부터" : undefined), T("coming", "다음 방문", "mint", coming, "예정된 방문이 없어요")];
-  const chat = T("talk", "새 대화", "peach", talk, "새 대화가 없어요");
+  const G = (id: string, name: string, tone: string, n: number, hint: string, go: string): Tile => ({ id, name, tone, items: [], n, hint, go, empty: "" });
+  const fresh2 = a.rooms.filter((x) => x.unread > 0 && !x.muted && inCo(a, x.company_id)), notice = a.rooms.find((x) => x.kind === "notice" && x.unread > 0);
+  const chat = G("talk", notice ? "새 공지와 대화" : "새 대화", "peach", fresh2.reduce((x, y) => x + y.unread, 0) + talk.reduce((x, y) => x + y.unread, 0), notice ? "읽지 않은 공지가 있어요" : [...fresh2.map((x) => roomName(a, x)), ...talk.map((t) => t.title)][0] ?? "새 대화가 없어요", "chat");
+  const day = homeDay(a), halls = a.dayRows.filter((x) => x.part === "hall" && inCo(a, storeCo(a, x.store_id))), shops = a.stores.filter((s) => s.active && inCo(a, s.company_id) && (r.side === "store" || r.see_all || a.memberCompanies.some((c) => c.member_id === a.me.id && c.company_id === s.company_id)));
+  const report = !shops.length ? [] : r.can_report ? [G("report", `${fmtDay(day)} 보고`, halls.length < shops.length ? "rose" : "mint", halls.length, halls.length < shops.length ? "아직 안 썼어요" : "올렸어요", "reports")] : r.see_report ? [G("report", `${fmtDay(day)} 매장 보고`, "sky", halls.length, halls.length < shops.length ? `${shops.length}곳 중, ${shops.length - halls.length}곳 남음` : "모두 올렸어요", "reports")] : [];
+  const pays = a.waiting.filter((w) => inCo(a, w.company_id)), ask = pays.filter((w) => w.status === 0), back = pays.filter((w) => w.status === 2 && w.created_by === a.me.id), backTile = back.length ? [G("back", "다시 확인할 지출", "lemon", back.length, back[0].payee, "pay")] : [];
   let tiles: Tile[];
-  if (r.see_paid) tiles = [T("pay", "지급할 건", "rose", money(1), "지급할 건이 없어요", sum(money(1))), T("wait", "승인 기다리는 건", "lemon", money(0), "승인 대기가 없어요", sum(money(0))), chat, T("paid", "지급 완료", "mint", money(2), "최근 지급이 없어요", sum(money(2)))];
-  else if (r.visits_only) tiles = visitTiles;
-  else if (r.side === "store") tiles = [...visitTiles, ...(r.can_art ? [T("check", "의견 남길 시안", "rose", check, "확인할 시안이 없어요")] : []), chat];
+  if (r.see_paid) tiles = [G("ask", "입금 요청", "rose", ask.length, ask.length ? won(ask.reduce((x, y) => x + y.amount, 0)) : "입금할 건이 없어요", "pay"), T("pay", "지급할 업무 비용", "rose", money(1), "지급할 건이 없어요", sum(money(1))), chat, ...report];
+  else if (r.visits_only) tiles = [...visitTiles, chat];
+  else if (r.side === "store") tiles = [...report, ...backTile, chat, ...visitTiles, ...(r.can_art ? [T("check", "의견 남길 시안", "rose", check, "확인할 시안이 없어요")] : [])];
   else if (r.see_design) tiles = [T("new", "새 요청", "rose", fresh, "새 요청이 없어요"), T("doing", "작업 중", "sky", go.filter((t) => t.status === 1), "작업 중인 시안이 없어요"), T("check", "확인 기다리는 중", "lemon", check, "확인 대기가 없어요"), chat];
   else tiles = [
     ...(r.see_all ? [T("ok", "승인할 비용", "rose", money(0), "승인할 비용이 없어요", sum(money(0)))] : [T("new", "새 요청", "rose", fresh, "새 요청이 없어요")]),
-    T("due", r.see_all ? "오늘까지 끝낼 일" : "내가 오늘 끝낼 일", "lemon", dueMine, "밀린 일이 없어요"), T("check", "확인할 시안", "lilac", check, "확인할 시안이 없어요"), visitTiles[0], chat];
+    T("due", r.see_all ? "오늘까지 끝낼 일" : "내가 오늘 끝낼 일", "lemon", dueMine, "밀린 일이 없어요"), T("check", "확인할 시안", "lilac", check, "확인할 시안이 없어요"), visitTiles[0], ...report, ...backTile, chat];
   const [sel, setSel] = useState<string | null>(null), cur = tiles.find((t) => t.id === sel);
   return (
     <Page title={`${a.me.name}님, 안녕하세요`} action={r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}>
+      <Alerts />
       <div className="tiles">{tiles.map((t) => (
-        <button key={t.id} className={`tile ${t.tone}`} aria-expanded={sel === t.id} onClick={() => setSel(sel === t.id ? null : t.id)}><span>{t.name}</span><strong>{t.items.length}</strong><small>{t.hint}</small></button>))}
+        <button key={t.id} className={`tile ${t.tone}`} aria-expanded={t.go ? undefined : sel === t.id} onClick={() => { if (t.go !== undefined) location.hash = `#/${t.go}`; else setSel(sel === t.id ? null : t.id); }}><span>{t.name}</span><strong>{t.n ?? t.items.length}</strong><small>{t.hint}</small></button>))}
       </div>
       {cur && <section className="panel"><h2>{cur.name}</h2>
         {["visit", "coming"].includes(cur.id) ? (cur.items.length ? <div className="list">{[...cur.items].sort((x, y) => x.visit_at!.localeCompare(y.visit_at!)).map((t) => <TaskRow key={t.id} t={t} note={`${cur.id === "coming" ? dayKey(t.visit_at!).slice(5).replace("-", "/") + " " : ""}${hm(t.visit_at!)} · ${place(a, t)}`} />)}</div> : <p className="empty">{cur.empty}</p>)

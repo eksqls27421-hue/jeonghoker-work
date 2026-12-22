@@ -1,11 +1,14 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { db, loadBase, loadTasks, say, watch, type Base, type Detail, type Task } from "./api";
-import { AppCtx, myCompanies, type App } from "./lib";
+import { db, loadBase, loadDay, loadRooms, loadTasks, loadWaiting, say, signOut, watch, type Base, type Detail, type ReportRow, type Room, type Task, type Topic, type Waiting } from "./api";
+import { AppCtx, homeDay, inCo, myCompanies, type App } from "./lib";
 import { Home } from "./pages/Home";
 import { Join, Login } from "./pages/Login";
-import { Calendar, Chat, Design, Pay } from "./pages/More";
+import { Calendar, Design } from "./pages/More";
 import { People } from "./pages/People";
+import { Reports } from "./pages/Reports";
+import { Chat } from "./pages/Rooms";
+import { Spend } from "./pages/Spend";
 import { Tasks } from "./pages/Tasks";
 import { TaskForm, TaskSheet } from "./pages/TaskSheet";
 import "./style.css";
@@ -17,46 +20,61 @@ function Root() {
   useEffect(() => { const { data } = db.auth.onAuthStateChange((_e, s) => setUid(s?.user.id ?? null)); return () => data.subscription.unsubscribe(); }, []);
   if (page === "join" && arg) return <Join key={arg} code={arg} />;
   if (uid === undefined) return null;
-  return uid ? <Shell key={uid} uid={uid} page={page} /> : <Login />;
+  return uid ? <Shell key={uid} uid={uid} page={page} arg={arg} /> : <Login />;
 }
 
 const CO_KEY = "work-app-company";
 const savedCo = () => { try { return localStorage.getItem(CO_KEY) ?? ""; } catch { return ""; } };
 
-function Shell({ uid, page }: { uid: string; page: string }) {
+function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) {
   const [picked, setPicked] = useState(savedCo);
   const setCo = useCallback((id: string) => { setPicked(id); try { localStorage.setItem(CO_KEY, id); } catch { /* 저장이 막혀도 이번 화면에서는 동작 */ } }, []);
   const [base, setBase] = useState<Base | null>(), [tasks, setTasks] = useState<Task[]>([]), [err, setErr] = useState(""), [toast, setToast] = useState("");
+  const [rooms, setRooms] = useState<Room[]>([]), [dayRows, setDayRows] = useState<ReportRow[]>([]), [waiting, setWaiting] = useState<Waiting[]>([]), [tick, setTick] = useState({ tasks: 0, rooms: 0, reports: 0, spend: 0 }), [more, setMore] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null), [form, setForm] = useState<{ t?: Partial<Task>; d?: Detail } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const reload = useCallback(async () => { try { const [b, t] = await Promise.all([loadBase(uid), loadTasks()]); setBase(b); setTasks(t); setErr(""); } catch (e) { setErr(say(e)); } }, [uid]);
-  useEffect(() => { void reload(); return watch(() => void reload()); }, [reload]);
-  const run = useCallback(async (f: () => Promise<unknown>, done?: string) => {
+  const guard = useCallback(async (f: () => Promise<void>) => { try { await f(); setErr(""); } catch (e) { setErr(say(e)); } }, []);
+  const reload = useCallback(() => guard(async () => setTasks(await loadTasks())), [guard]), reloadRooms = useCallback(() => guard(async () => setRooms(await loadRooms())), [guard]), reloadSpend = useCallback(() => guard(async () => setWaiting(await loadWaiting())), [guard]);
+  const reloadDay = useCallback((b: Base) => guard(async () => setDayRows(b.role.can_report || b.role.see_report ? await loadDay(homeDay(b)) : [])), [guard]), baseRef = useRef<Base | null>(null);
+  const reloadAll = useCallback(() => guard(async () => { const b = await loadBase(uid); baseRef.current = b; if (b) { const [t, r, w] = await Promise.all([loadTasks(), loadRooms(), loadWaiting(), reloadDay(b)]); setTasks(t); setRooms(r); setWaiting(w); } setBase(b); }), [uid, guard, reloadDay]);
+  useEffect(() => {
+    void reloadAll();
+    const bump = (t: Topic) => setTick((x) => ({ ...x, [t]: x[t] + 1 }));
+    return watch((t) => { bump(t); if (t === "tasks") void reload(); else if (t === "rooms") void reloadRooms(); else if (t === "spend") void reloadSpend(); else if (baseRef.current) void reloadDay(baseRef.current); },
+      () => { void reloadAll(); (["rooms", "reports", "spend"] as Topic[]).forEach(bump); });
+  }, [reloadAll, reload, reloadRooms, reloadSpend, reloadDay]);
+  // 알림이나 링크로 들어온 업무 열기
+  useEffect(() => { if (page === "task" && arg && base) { setOpenId(+arg); location.replace("#/"); } }, [page, arg, base]);
+  useEffect(() => { setMore(false); }, [page, arg]);
+  useEffect(() => { const f = (e: MessageEvent) => { if (typeof e.data?.open === "string") location.hash = `#/${e.data.open}`; }; navigator.serviceWorker?.addEventListener("message", f); return () => navigator.serviceWorker?.removeEventListener("message", f); }, []);
+  const quick = useCallback(async (f: () => Promise<unknown>, done?: string) => {
     let msg = done ?? "", ok = true;
-    try { await f(); await reload(); } catch (e) { msg = say(e); ok = false; }
+    try { await f(); } catch (e) { msg = say(e); ok = false; }
     if (msg) { setToast(msg); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(""), 3200); }
     return ok;
-  }, [reload]);
+  }, []);
+  const run = useCallback((f: () => Promise<unknown>, done?: string) => quick(async () => { await f(); await reloadAll(); }, done), [quick, reloadAll]);
   const app = useMemo<App | null>(() => {
     if (!base) return null;
     const cos = base.role.side === "hq" ? myCompanies(base) : [], co = cos.length > 1 && cos.some((c) => c.id === picked) ? picked : "";
-    return { ...base, tasks: co ? tasks.filter((t) => t.company_id === co) : tasks, co, setCo, reload, run, open: setOpenId, create: (t) => { setOpenId(null); setForm({ t: co ? { company_id: co, ...t } : t }); } };
-  }, [base, tasks, picked, setCo, reload, run]);
-  if (base === undefined) return <p className="empty center">{err ? <>{err} <button onClick={() => void reload()}>다시 시도</button></> : "불러오는 중"}</p>;
-  if (!app) return <div className="login"><div><h1>쓸 수 없는 계정이에요</h1><p>이용이 정지됐거나 아직 초대되지 않았어요. 본사 관리자에게 물어봐 주세요.</p><button onClick={() => void db.auth.signOut({ scope: "local" })}>로그아웃</button></div></div>;
-  const r = app.role, cos = r.side === "hq" ? myCompanies(app) : [], unread = app.tasks.reduce((n, t) => n + t.unread, 0);
-  const nav = [["", "오늘"], !r.see_paid && !r.visits_only && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], (r.chat_in || r.chat_st || r.chat_pay) && ["chat", "대화"], r.can_cost && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
-  const at = nav.some(([k]) => k === page) ? page : "", cur = tasks.find((t) => t.id === openId);
+    return { ...base, tasks: co ? tasks.filter((t) => t.company_id === co) : tasks, rooms, dayRows, waiting, tick, co, setCo, reload: reloadAll, reloadRooms, reloadSpend, run, quick, open: setOpenId, create: (t) => { setOpenId(null); setForm({ t: co ? { company_id: co, ...t } : t }); } };
+  }, [base, tasks, rooms, dayRows, waiting, tick, picked, setCo, reloadAll, reloadRooms, reloadSpend, run, quick]);
+  if (base === undefined) return <p className="empty center">{err ? <>{err} <button onClick={() => void reloadAll()}>다시 시도</button></> : "불러오는 중"}</p>;
+  if (!app) return <div className="login"><div><h1>쓸 수 없는 계정이에요</h1><p>이용이 정지됐거나 아직 초대되지 않았어요. 본사 관리자에게 물어봐 주세요.</p><button onClick={() => void signOut()}>로그아웃</button></div></div>;
+  const r = app.role, cos = r.side === "hq" ? myCompanies(app) : [], unread = tasks.reduce((n, t) => n + t.unread, 0) + rooms.reduce((n, x) => n + (x.muted ? 0 : x.unread), 0), stuck = r.see_paid ? waiting.filter((w) => w.status === 0 && inCo(app, w.company_id)).length : waiting.filter((w) => w.status === 2 && w.created_by === app.me.id).length;
+  // 휴대폰에서는 앞의 네 개가 아래에 보이고 나머지는 ‘더보기’에 들어간다
+  const nav = [["", "오늘"], ["chat", "대화"], r.see_design && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
+  const want = page === "spend" ? "pay" : page, at = nav.some(([k]) => k === want) ? want : "", cur = tasks.find((t) => t.id === openId);
   return (
     <AppCtx.Provider value={app}>
       <div className="shell">
-        <nav aria-label="메뉴"><b className="brand"><img src="./icon.svg" alt="" width="34" height="34" />정호커<br />업무 어플</b>{nav.map(([k, n]) => <a key={k} href={`#/${k}`} aria-current={at === k ? "page" : undefined}>{n}{k === "chat" && unread > 0 && <em className="count">{unread}</em>}</a>)}<span className="me">{app.me.name} · {r.name}<button onClick={() => void db.auth.signOut({ scope: "local" })}>로그아웃</button></span></nav>
+        <nav aria-label="메뉴" className={more ? "open" : ""}><b className="brand"><img src="./icon.svg" alt="" width="34" height="34" />정호커<br />업무 어플</b>{nav.map(([k, n], i) => <a key={k} href={`#/${k}`} className={i > 3 && nav.length > 5 ? "extra" : ""} aria-current={at === k ? "page" : undefined} onClick={() => setMore(false)}>{n}{k === "chat" && unread > 0 && <em className="count">{unread > 99 ? "99+" : unread}</em>}{k === "pay" && stuck > 0 && <em className="count">{stuck}</em>}</a>)}{nav.length > 5 && <button className="morebtn" aria-expanded={more} aria-current={nav.findIndex(([k]) => k === at) > 3 ? "page" : undefined} onClick={() => setMore(!more)}>{more ? "접기" : "더보기"}</button>}<span className="me">{app.me.name} · {r.name}<button onClick={() => void signOut()}>로그아웃</button></span></nav>
         <main>{err && <p className="alert" role="alert">{err}</p>}
           {cos.length > 1 && at !== "people" && <div className="cobar" role="group" aria-label="회사 고르기">{[{ id: "", name: "전체" }, ...cos].map((c) => {
             const n = c.id ? tasks.filter((t) => t.company_id === c.id && t.unread > 0).length : 0;
             return <button key={c.id} aria-pressed={app.co === c.id} onClick={() => setCo(c.id)}>{c.name}{n > 0 && <em className="count" aria-label={`새 대화 있는 업무 ${n}건`}>{n}</em>}</button>;
           })}</div>}
-          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat /> : at === "pay" ? <Pay /> : <People />}
-          <p className="mobileme">{app.me.name} · {r.name} <button onClick={() => void db.auth.signOut({ scope: "local" })}>로그아웃</button></p></main>
+          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : <People />}
+          <p className="mobileme">{app.me.name} · {r.name} <button onClick={() => void signOut()}>로그아웃</button></p></main>
       </div>
       {cur && !form && <TaskSheet key={cur.id} t={cur} onClose={() => setOpenId(null)} onEdit={(d) => setForm({ t: cur, d })} />}
       {form && <TaskForm {...form} onClose={() => setForm(null)} />}

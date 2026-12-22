@@ -6,7 +6,7 @@ export const ID_DOMAIN = "@id.jeonghoker.invalid";
 export type Role = {
   id: string; name: string; side: "hq" | "store"; rank: number; see_all: boolean; see_company: boolean; see_design: boolean; see_paid: boolean; visits_only: boolean;
   can_memo: boolean; can_art: boolean; can_cost: boolean; can_pay: boolean; can_draw: boolean; can_create: boolean;
-  chat_in: boolean; chat_st: boolean; chat_pay: boolean; can_invite_store: boolean;
+  chat_in: boolean; chat_st: boolean; chat_pay: boolean; can_invite_store: boolean; can_report: boolean; see_report: boolean;
 };
 export type Member = { id: string; name: string; role_id: string; is_admin: boolean; active: boolean };
 export type Company = { id: string; name: string; sort: number };
@@ -60,9 +60,7 @@ export async function loadDetail(id: number): Promise<Detail> {
   ]);
   return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: ok(b) as Brief | null, versions: ok(v) as Version[], messages: ok(m) as Message[] };
 }
-export async function markRead(id: number, uid: string) {
-  ok(await db.from("message_reads").upsert({ member_id: uid, task_id: id, read_at: new Date().toISOString() }));
-}
+export async function markRead(id: number) { ok(await db.rpc("read_task", { p_task: id })); }
 export const saveTask = async (p: object) => ok(await db.rpc("save_task", { p })) as number;
 async function touch(q: PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>) {
   if (!ok(await q).length) throw new Error("이 작업을 할 권한이 없어요.");
@@ -72,22 +70,25 @@ export const removeTask = (id: number) => touch(db.from("tasks").delete().eq("id
 export const setCost = (id: number, status: number) => touch(db.from("task_costs").update({ status }).eq("task_id", id).select("task_id"));
 export async function send(task_id: number, channel: Channel, body: string) { ok(await db.from("messages").insert({ task_id, channel, body })); }
 
-/** 휴대폰 사진도 가볍게: 긴 변 2000px JPEG로 줄여 올린다 */
-export async function uploadDesign(task: number, file: File) {
+/** 휴대폰 사진도 가볍게 JPEG로 줄인다 */
+async function shrink(file: File, side: number, quality: number) {
   const bmp = await createImageBitmap(file).catch(() => { throw new Error("이미지 파일만 올릴 수 있어요. (JPG, PNG)"); });
-  const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+  const s = Math.min(1, side / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
   c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
-  const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 읽지 못했어요."))), "image/jpeg", 0.88));
+  return new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("이미지를 읽지 못했어요."))), "image/jpeg", quality));
+}
+export async function uploadDesign(task: number, file: File) {
+  const blob = await shrink(file, 2000, 0.88);
   const path = `${task}/${crypto.randomUUID()}.jpg`;
   ok(await db.storage.from("designs").upload(path, blob, { contentType: "image/jpeg" }));
   ok(await db.from("design_versions").insert({ task_id: task, path }));
 }
 const urls = new Map<string, { url: string; till: number }>();
-export async function imageUrl(path: string) {
+export async function imageUrl(path: string, bucket = "designs") {
   const hit = urls.get(path);
   if (hit && hit.till > Date.now()) return hit.url;
-  const { signedUrl } = ok(await db.storage.from("designs").createSignedUrl(path, 3600)) as { signedUrl: string };
+  const { signedUrl } = ok(await db.storage.from(bucket).createSignedUrl(path, 3600)) as { signedUrl: string };
   urls.set(path, { url: signedUrl, till: Date.now() + 50 * 60e3 });
   return signedUrl;
 }
@@ -105,13 +106,125 @@ export const resetCode = async (p_member: string) => ok(await db.rpc("create_res
 export async function setActive(p_member: string, p_active: boolean) { ok(await db.rpc("set_member_active", { p_member, p_active })); }
 export async function updateMember(p: { p_member: string; p_name: string; p_role: string; p_companies: string[]; p_stores: string[] }) { ok(await db.rpc("update_member", p)); }
 
-export function watch(onChange: () => void) {
-  let t: ReturnType<typeof setTimeout> | undefined;
-  const soon = () => { clearTimeout(t); t = setTimeout(onChange, 400); };
-  const ch = db.channel("work");
-  for (const table of ["tasks", "messages", "task_costs", "design_versions"]) ch.on("postgres_changes", { event: "*", schema: "public", table }, soon);
+
+// ── 파일 ─────────────────────────────────────────────
+export type Attached = { path: string; name: string; img: boolean };
+/** 사진은 줄이고 나머지는 그대로 올린다. dir는 room/<방>, store/<매장>, work/<나> */
+export async function uploadFile(dir: string, uid: string, file: File): Promise<Attached> {
+  const small = /^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) ? await shrink(file, 1600, 0.8).catch(() => null) : null;
+  if (!small && file.size > 20 * 1024 * 1024) throw new Error("파일은 20MB까지 보낼 수 있어요.");
+  const ext = small ? "jpg" : (/\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1] ?? "bin").toLowerCase(), path = `${dir}/${uid}/${crypto.randomUUID()}.${ext}`;
+  ok(await db.storage.from("files").upload(path, small ?? file, { contentType: small ? "image/jpeg" : file.type || "application/octet-stream" }));
+  return { path, name: file.name.slice(-200), img: !!small };
+}
+export const removeFile = async (path: string) => { await db.storage.from("files").remove([path]); };
+export async function downloadUrl(f: Attached) { return (ok(await db.storage.from("files").createSignedUrl(f.path, 300, { download: f.name })) as { signedUrl: string }).signedUrl; }
+
+// ── 대화방 ───────────────────────────────────────────
+export type Room = {
+  id: string; kind: "notice" | "hq" | "company" | "store" | "group" | "dm"; name: string; company_id: string | null; store_id: string | null; created_by: string | null; peer: string | null; muted: boolean;
+  last_body: string | null; last_author: string | null; last_at: string | null; last_file: boolean; last_image: boolean; last_deleted: boolean; unread: number;
+};
+export type Post = { id: number; author: string; body: string; file_path: string | null; file_name: string | null; is_image: boolean; deleted: boolean; created_at: string };
+export type Seat = { member_id: string; read_at: string | null };
+export const loadRooms = async () => ok(await db.rpc("room_summaries")) as Room[];
+/** 최근 것부터 한 묶음. before를 주면 그 앞의 대화 */
+export async function loadPosts(room: string, before?: number, n = 50) {
+  let q = db.from("room_posts").select("id,author,body,file_path,file_name,is_image,deleted,created_at").eq("room_id", room).order("id", { ascending: false }).limit(n);
+  if (before) q = q.lt("id", before);
+  return (ok(await q) as Post[]).reverse();
+}
+export const loadSeats = async (p_room: string) => ok(await db.rpc("room_people", { p_room })) as Seat[];
+export async function sendPost(room_id: string, body: string, f?: Attached) { ok(await db.from("room_posts").insert({ room_id, body, ...(f && { file_path: f.path, file_name: f.name, is_image: f.img }) })); }
+export async function unsend(p: Post) { ok(await db.rpc("unsend", { p_post: p.id })); if (p.file_path) await removeFile(p.file_path); }
+export async function readRoom(p_room: string) { ok(await db.rpc("read_room", { p_room })); }
+export async function muteRoom(p_room: string, p_muted: boolean) { ok(await db.rpc("mute_room", { p_room, p_muted })); }
+export async function leaveRoom(p_room: string) { ok(await db.rpc("leave_room", { p_room })); }
+export async function addToRoom(p_room: string, p_members: string[]) { ok(await db.rpc("add_to_room", { p_room, p_members })); }
+export const startDm = async (p_member: string) => ok(await db.rpc("start_dm", { p_member })) as string;
+export const createRoom = async (p_name: string, p_members: string[]) => ok(await db.rpc("create_room", { p_name, p_members })) as string;
+
+// ── 보고 ─────────────────────────────────────────────
+export type Part = "hall" | "kitchen" | "work";
+export type Item = { t: string; done?: boolean };
+export type ReportDetail = { [k: string]: unknown; items?: Item[]; foreign?: Record<string, number> };
+export type ReportRow = {
+  id: number; part: Part; store_id: string | null; day: string; author: string; sales: number | null; teams: number | null; foreign_teams: number | null; purchase: number | null; last_week: number | null; month_sales: number | null; month_purchase: number | null;
+  line: string; items: number | null; done: number | null; files: number; comments: number; last_comment: string | null; checked: boolean; checks: number; created_at: string;
+};
+export type Report = { id: number; part: Part; store_id: string | null; day: string; author: string; sales: number | null; teams: number | null; foreign_teams: number | null; purchase: number | null; detail: ReportDetail; files: Attached[]; created_at: string; updated_at: string };
+export type Comment = { id: number; author: string; body: string; created_at: string };
+const REPORT = "id,part,store_id,day,author,sales,teams,foreign_teams,purchase,detail,files,created_at,updated_at";
+export const loadDay = async (p_day: string) => ok(await db.rpc("report_day", { p_day })) as ReportRow[];
+export async function loadReport(id: number) {
+  const [r, c, k] = await Promise.all([db.from("reports").select(REPORT).eq("id", id).maybeSingle(), db.from("report_comments").select("id,author,body,created_at").eq("report_id", id).order("id"), db.from("report_checks").select("member_id").eq("report_id", id)]);
+  const report = ok(r) as Report | null;
+  return report && { report, comments: ok(c) as Comment[], checks: (ok(k) as { member_id: string }[]).map((x) => x.member_id) };
+}
+export const findReport = async (part: Part, day: string, store: string) => ok(await db.from("reports").select(REPORT).eq("part", part).eq("day", day).eq("store_id", store).maybeSingle()) as Report | null;
+/** 내 하루 업무. before면 그 날보다 앞의 가장 최근 것 */
+export async function myWork(uid: string, day: string, before = false) {
+  const q = db.from("reports").select(REPORT).eq("part", "work").eq("author", uid);
+  return ok(await (before ? q.lt("day", day).order("day", { ascending: false }).limit(1) : q.eq("day", day)).maybeSingle()) as Report | null;
+}
+export async function saveReport(id: number | null, key: { part: Part; day: string; store_id?: string }, v: Partial<Pick<Report, "sales" | "teams" | "foreign_teams" | "purchase" | "detail" | "files">>) {
+  if (id) { await touch(db.from("reports").update(v).eq("id", id).select("id")); return id; }
+  const r = await db.from("reports").insert({ ...key, ...v }).select("id").single();
+  if (r.error?.code === "23505") throw new Error("이 날 보고가 이미 있어요. 창을 닫고 다시 열어주세요.");
+  return (ok(r) as { id: number }).id;
+}
+export async function commentReport(report_id: number, body: string) { ok(await db.from("report_comments").insert({ report_id, body })); }
+export async function checkReport(report_id: number, on: boolean, uid: string) { ok(on ? await db.from("report_checks").insert({ report_id }) : await db.from("report_checks").delete().eq("report_id", report_id).eq("member_id", uid)); }
+
+// ── 지출 ─────────────────────────────────────────────
+export type Expense = {
+  id: number; company_id: string; store_id: string | null; day: string; part: string; pay_by: "card" | "easy" | "transfer"; category: string; payee: string; memo: string; amount: number; account: string; files: Attached[];
+  status: number; reply: string; created_by: string; created_at: string; paid_by: string | null; paid_at: string | null;
+};
+/** 그 달의 지출. 입금이 안 끝난 요청은 달이 지나도 함께 온다 */
+export const loadExpenses = async (month: string, next: string) => ok(await db.from("expenses").select("*").or(`and(day.gte.${month}-01,day.lt.${next}-01),and(pay_by.eq.transfer,status.neq.1)`).order("day", { ascending: false }).order("id", { ascending: false }).limit(1000)) as Expense[];
+export const loadExpense = async (id: number) => ok(await db.from("expenses").select("*").eq("id", id).maybeSingle()) as Expense | null;
+export type Waiting = Pick<Expense, "id" | "company_id" | "store_id" | "amount" | "status" | "created_by" | "payee">;
+export const loadWaiting = async () => ok(await db.from("expenses").select("id,company_id,store_id,amount,status,created_by,payee").eq("pay_by", "transfer").neq("status", 1).order("id").limit(1000)) as Waiting[];
+export type ExpenseInput = Pick<Expense, "company_id" | "store_id" | "day" | "part" | "pay_by" | "category" | "payee" | "memo" | "amount" | "account" | "files">;
+export async function saveExpense(id: number | null, v: ExpenseInput) {
+  const { company_id, store_id, ...rest } = v;
+  if (id) await touch(db.from("expenses").update(rest).eq("id", id).select("id")); else ok(await db.from("expenses").insert({ company_id, store_id, ...rest }));
+}
+export const settle = (id: number, status: number, reply = "") => touch(db.from("expenses").update({ status, reply }).eq("id", id).select("id"));
+export const removeExpense = (id: number) => touch(db.from("expenses").delete().eq("id", id).select("id"));
+
+// ── 휴대폰 알림 ───────────────────────────────────────
+export const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+/** 이 기기를 로그인한 사람의 알림 기기로 등록한다. 허용한 뒤에 부른다 */
+export async function registerPush() {
+  const reg = await navigator.serviceWorker.register("./sw.js"); await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/push`, { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } });
+    if (!r.ok) throw new Error("알림을 켜지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ((await r.json()) as { key: string }).key });
+  }
+  const j = sub.toJSON();
+  ok(await db.rpc("save_push", { p_endpoint: sub.endpoint, p_p256dh: j.keys!.p256dh, p_auth: j.keys!.auth }));
+}
+/** 로그아웃하면 이 기기로 더는 알림이 오지 않게 한다 */
+export async function signOut() {
+  try {
+    const sub = canPush() && Notification.permission === "granted" ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
+    if (sub) { await db.rpc("stop_push", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+  } catch { /* 알림 정리에 실패해도 로그아웃은 한다 */ }
+  await db.auth.signOut({ scope: "local" });
+}
+
+export type Topic = "tasks" | "rooms" | "reports" | "spend";
+const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions"], rooms: ["room_posts"], reports: ["reports", "report_comments"], spend: ["expenses"] };
+export function watch(onChange: (t: Topic) => void, onBack: () => void) {
+  const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
+  for (const topic of Object.keys(TOPICS) as Topic[]) for (const table of TOPICS[topic])
+    ch.on("postgres_changes", { event: "*", schema: "public", table }, () => { clearTimeout(timers.get(topic)); timers.set(topic, setTimeout(() => onChange(topic), 400)); });
   ch.subscribe();
-  const back = () => document.visibilityState === "visible" && soon();
+  const back = () => document.visibilityState === "visible" && onBack();
   document.addEventListener("visibilitychange", back);
-  return () => { clearTimeout(t); document.removeEventListener("visibilitychange", back); void db.removeChannel(ch); };
+  return () => { timers.forEach(clearTimeout); document.removeEventListener("visibilitychange", back); void db.removeChannel(ch); };
 }

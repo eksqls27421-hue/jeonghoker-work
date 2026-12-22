@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { setCost, type Task } from "../api";
-import { addDays, byDue, CHANNEL, COST, dayKey, fmtDay, fmtTime, hm, nameOf, place, STATUS, today, useApp, weekday, won } from "../lib";
+import { addDays, byDue, COST, dayKey, fmtDay, hm, place, STATUS, today, useApp, weekday, won } from "../lib";
 import { Fold, Page, Picture, TaskRow } from "../ui";
 
 export function Design() {
@@ -25,11 +25,6 @@ export function Calendar() {
   );
 }
 
-export function Chat() {
-  const a = useApp(), l = a.tasks.filter((t) => t.last_at).sort((x, y) => y.last_at!.localeCompare(x.last_at!));
-  return <Page title="대화">{l.length ? <section className="panel"><div className="list">{l.map((t) => <TaskRow key={t.id} t={t} note={<><span className="ink">{nameOf(a, t.last_author)}: {t.last_body}</span><br />{place(a, t)} · {CHANNEL[t.last_channel!].name} · {fmtTime(t.last_at!)}</>} />)}</div></section> : <p className="empty">아직 대화가 없어요. 업무를 열면 바로 말을 걸 수 있어요.</p>}</Page>;
-}
-
 export function PayAction({ t }: { t: Task }) {
   const a = useApp();
   if (t.cost_status === 0 && a.role.see_all) return <button className="main" onClick={() => a.run(() => setCost(t.id, 1), "승인했어요.")}>승인</button>;
@@ -37,12 +32,13 @@ export function PayAction({ t }: { t: Task }) {
   if (t.cost_status === 1 && a.role.see_all) return <button onClick={() => a.run(() => setCost(t.id, 0), "승인을 취소했어요.")}>승인 취소</button>;
   return null;
 }
-export function Pay() {
+/** 업무에 붙은 비용의 승인과 지급 */
+export function TaskCosts() {
   const a = useApp(), all = a.tasks.filter((t) => t.cost_status !== null);
-  return <Page title="정산">{COST.map((name, i) => {
+  return <>{COST.map((name, i) => {
     const l = all.filter((t) => t.cost_status === i).sort(byDue);
     return <Fold key={name} title={name} sum={`${l.length}건 · ${won(l.reduce((s, t) => s + t.amount!, 0))}`} open={a.role.see_paid ? i === 1 : i === 0}>
       {l.length ? l.map((t) => <div key={t.id} className="payrow"><TaskRow t={t} note={`${place(a, t)} · ${t.payee || "받는 곳 미정"}`} /><strong>{won(t.amount!)}</strong><PayAction t={t} /></div>) : <p className="empty">해당하는 건이 없어요.</p>}
       {i === 2 && l.length > 0 && <p className="hint">완료한 지 14일이 안 된 업무만 보여요.</p>}</Fold>;
-  })}</Page>;
+  })}</>;
 }
