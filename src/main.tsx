@@ -46,6 +46,8 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   useEffect(() => { if (page === "task" && arg && base) { setOpenId(+arg); location.replace("#/"); } }, [page, arg, base]);
   useEffect(() => { setMore(false); }, [page, arg]);
   useEffect(() => { const f = (e: MessageEvent) => { if (typeof e.data?.open === "string") location.hash = `#/${e.data.open}`; }; navigator.serviceWorker?.addEventListener("message", f); return () => navigator.serviceWorker?.removeEventListener("message", f); }, []);
+  // 놓는 칸 밖에 파일을 놓아도 화면이 그 파일로 바뀌지 않게
+  useEffect(() => { const f = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files") && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; } }; addEventListener("dragover", f); addEventListener("drop", f); return () => { removeEventListener("dragover", f); removeEventListener("drop", f); }; }, []);
   const quick = useCallback(async (f: () => Promise<unknown>, done?: string) => {
     let msg = done ?? "", ok = true;
     try { await f(); } catch (e) { msg = say(e); ok = false; }

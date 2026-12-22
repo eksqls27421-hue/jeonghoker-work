@@ -123,20 +123,53 @@ export async function downloadUrl(f: Attached) { return (ok(await db.storage.fro
 // ── 대화방 ───────────────────────────────────────────
 export type Room = {
   id: string; kind: "notice" | "hq" | "company" | "store" | "group" | "dm"; name: string; company_id: string | null; store_id: string | null; created_by: string | null; peer: string | null; muted: boolean;
-  last_body: string | null; last_author: string | null; last_at: string | null; last_file: boolean; last_image: boolean; last_deleted: boolean; unread: number;
+  last_body: string | null; last_author: string | null; last_at: string | null; last_file: boolean; last_image: boolean; last_deleted: boolean; unread: number; pinned: boolean; hidden: boolean;
 };
-export type Post = { id: number; author: string; body: string; file_path: string | null; file_name: string | null; is_image: boolean; deleted: boolean; created_at: string };
-export type Seat = { member_id: string; read_at: string | null };
-export const loadRooms = async () => ok(await db.rpc("room_summaries")) as Room[];
+export type Quote = { id: number; author: string; body: string; file_name: string | null; is_image: boolean; deleted: boolean };
+export type Post = Quote & { file_path: string | null; created_at: string; edited_at: string | null; reply_to: number | null; reply: Quote | null; reactions: { member_id: string; emoji: string }[] };
+/** since: 이 방의 글이 보이기 시작한 때 */
+export type Seat = { member_id: string; read_at: string | null; since: string };
+export async function loadRooms() {
+  const [l, p] = await Promise.all([db.rpc("room_summaries"), db.from("room_reads").select("room_id,pinned,hidden_at")]);
+  const pref = new Map((ok(p) as { room_id: string; pinned: boolean; hidden_at: string | null }[]).map((x) => [x.room_id, x]));
+  return (ok(l) as Room[]).map((r) => { const x = pref.get(r.id); return { ...r, pinned: !!x?.pinned, hidden: !!x?.hidden_at && (r.last_at ?? "") <= x.hidden_at }; });
+}
+const POST = "id,author,body,file_path,file_name,is_image,deleted,created_at,edited_at,reply_to,reply:reply_to(id,author,body,file_name,is_image,deleted),reactions:post_reactions(member_id,emoji)";
+const posts = () => db.from("room_posts").select(POST);
 /** 최근 것부터 한 묶음. before를 주면 그 앞의 대화 */
 export async function loadPosts(room: string, before?: number, n = 50) {
-  let q = db.from("room_posts").select("id,author,body,file_path,file_name,is_image,deleted,created_at").eq("room_id", room).order("id", { ascending: false }).limit(n);
+  let q = posts().eq("room_id", room).order("id", { ascending: false }).limit(n);
   if (before) q = q.lt("id", before);
-  return (ok(await q) as Post[]).reverse();
+  return (ok(await q) as unknown as Post[]).reverse();
 }
-export const loadSeats = async (p_room: string) => ok(await db.rpc("room_people", { p_room })) as Seat[];
-export async function sendPost(room_id: string, body: string, f?: Attached) { ok(await db.from("room_posts").insert({ room_id, body, ...(f && { file_path: f.path, file_name: f.name, is_image: f.img }) })); }
+/** 찾은 메시지로 갈 때: 그 글부터 before 앞까지 모두 */
+export async function loadBetween(room: string, from: number, before: number) {
+  const out: Post[] = [];
+  for (let at = from; ;) {
+    const l = ok(await posts().eq("room_id", room).gte("id", at).lt("id", before).order("id").limit(500)) as unknown as Post[];
+    out.push(...l); if (l.length < 500) return out;
+    at = l[l.length - 1].id + 1;
+  }
+}
+export async function findPosts(room: string, word: string) {
+  const w = `"%${word.replace(/[\\%_]/g, "\\$&").replace(/[\\"]/g, "\\$&")}%"`;
+  return ok(await posts().eq("room_id", room).eq("deleted", false).or(`body.ilike.${w},file_name.ilike.${w}`).order("id", { ascending: false }).limit(50)) as unknown as Post[];
+}
+export const roomFiles = async (room: string) => ok(await posts().eq("room_id", room).eq("deleted", false).not("file_path", "is", null).order("id", { ascending: false }).limit(200)) as unknown as Post[];
+export const loadSeats = async (p_room: string) => ok(await db.rpc("room_seats", { p_room })) as Seat[];
+export async function sendPost(room_id: string, body: string, f?: Attached, reply_to?: number) { ok(await db.from("room_posts").insert({ room_id, body, ...(reply_to && { reply_to }), ...(f && { file_path: f.path, file_name: f.name, is_image: f.img }) })); }
+export async function editPost(p_post: number, p_body: string) { ok(await db.rpc("edit_post", { p_post, p_body })); }
+export async function react(p_post: number, p_emoji: string) { ok(await db.rpc("react", { p_post, p_emoji })); }
 export async function unsend(p: Post) { ok(await db.rpc("unsend", { p_post: p.id })); if (p.file_path) await removeFile(p.file_path); }
+export async function renameRoom(p_room: string, p_name: string) { ok(await db.rpc("rename_room", { p_room, p_name })); }
+export async function removeRoom(p_room: string) { ok(await db.rpc("remove_room", { p_room })); }
+export const removedRooms = async () => ok(await db.rpc("removed_rooms")) as Pick<Room, "id" | "kind" | "name" | "company_id" | "store_id">[];
+export async function restoreRoom(p_room: string) { ok(await db.rpc("restore_room", { p_room })); }
+export async function setRoomPref(r: Room, p: { pinned?: boolean; hidden?: boolean }) { ok(await db.rpc("set_room_pref", { p_room: r.id, p_pinned: p.pinned ?? r.pinned, p_hidden: p.hidden ?? false })); }
+export type Folder = { id: string; name: string; rooms: string[] };
+export const loadFolders = async () => (ok(await db.from("room_folders").select("id,name,items:room_folder_items(room_id)").order("created_at")) as { id: string; name: string; items: { room_id: string }[] }[]).map((f) => ({ id: f.id, name: f.name, rooms: f.items.map((x) => x.room_id) }));
+export async function saveFolder(p_id: string | null, p_name: string, p_rooms: string[]) { return ok(await db.rpc("save_folder", { p_id, p_name, p_rooms })) as string; }
+export async function dropFolder(p_id: string) { ok(await db.rpc("drop_folder", { p_id })); }
 export async function readRoom(p_room: string) { ok(await db.rpc("read_room", { p_room })); }
 export async function muteRoom(p_room: string, p_muted: boolean) { ok(await db.rpc("mute_room", { p_room, p_muted })); }
 export async function leaveRoom(p_room: string) { ok(await db.rpc("leave_room", { p_room })); }
@@ -156,6 +189,9 @@ export type Report = { id: number; part: Part; store_id: string | null; day: str
 export type Comment = { id: number; author: string; body: string; created_at: string };
 const REPORT = "id,part,store_id,day,author,sales,teams,foreign_teams,purchase,detail,files,created_at,updated_at";
 export const loadDay = async (p_day: string) => ok(await db.rpc("report_day", { p_day })) as ReportRow[];
+/** 매출과 예약 숫자. 홀 보고에 적은 값이고, 매출이 비어 있으면 아직 쓰는 중인 보고다 */
+export type Numbers = { id: number; store_id: string; day: string; sales: number | null; teams: number | null; detail: ReportDetail; updated_at: string };
+export const loadNumbers = async (days: string[]) => ok(await db.from("reports").select("id,store_id,day,sales,teams,detail,updated_at").eq("part", "hall").in("day", days)) as Numbers[];
 export async function loadReport(id: number) {
   const [r, c, k] = await Promise.all([db.from("reports").select(REPORT).eq("id", id).maybeSingle(), db.from("report_comments").select("id,author,body,created_at").eq("report_id", id).order("id"), db.from("report_checks").select("member_id").eq("report_id", id)]);
   const report = ok(r) as Report | null;
@@ -218,7 +254,7 @@ export async function signOut() {
 }
 
 export type Topic = "tasks" | "rooms" | "reports" | "spend";
-const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions"], rooms: ["room_posts"], reports: ["reports", "report_comments"], spend: ["expenses"] };
+const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"] };
 export function watch(onChange: (t: Topic) => void, onBack: () => void) {
   const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
   for (const topic of Object.keys(TOPICS) as Topic[]) for (const table of TOPICS[topic])

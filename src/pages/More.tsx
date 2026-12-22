@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { setCost, type Task } from "../api";
-import { addDays, byDue, COST, dayKey, fmtDay, hm, place, STATUS, today, useApp, weekday, won } from "../lib";
+import { addDays, byDue, COST, dayKey, fmtDay, hm, place, STATUS, today, useApp, weekday, won, KIND } from "../lib";
 import { Fold, Page, Picture, TaskRow } from "../ui";
 
 export function Design() {
@@ -16,11 +16,12 @@ export function Design() {
 export function Calendar() {
   const a = useApp(), [w, setW] = useState(0), now = today(), mon = addDays(now, -((weekday(now) + 6) % 7) + w * 7), days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mon, i));
   const [sel, setSel] = useState(now), cur = days.includes(sel) ? sel : days[0];
-  const v = (d: string) => a.tasks.filter((t) => t.visit_at && dayKey(t.visit_at) === d).sort((x, y) => x.visit_at!.localeCompare(y.visit_at!)), u = (d: string) => a.tasks.filter((t) => t.due === d && t.status < 3 && !v(d).includes(t));
+  const [only, setOnly] = useState(""), v = (d: string) => a.tasks.filter((t) => t.visit_at && (!only || t.kind === only) && dayKey(t.visit_at) === d).sort((x, y) => x.visit_at!.localeCompare(y.visit_at!)), u = (d: string) => (only ? [] : a.tasks).filter((t) => t.due === d && t.status < 3 && !v(d).includes(t));
   return (
     <Page title="일정" action={<div className="btns"><button onClick={() => setW(w - 1)}>지난주</button><button onClick={() => { setW(0); setSel(now); }}>이번 주</button><button onClick={() => setW(w + 1)}>다음 주</button></div>}>
-      <div className="week">{days.map((d) => <button key={d} aria-pressed={d === cur} className={d === now ? "now" : ""} onClick={() => setSel(d)}><b>{fmtDay(d)}</b>{v(d).length > 0 && <em className="tag sky">방문 {v(d).length}</em>}{u(d).length > 0 && <em className="tag lemon">마감 {u(d).length}</em>}</button>)}</div>
-      <section className="panel"><h2>{fmtDay(cur)}{cur === now && " 오늘"}</h2>{v(cur).length + u(cur).length ? <div className="list">{v(cur).map((t) => <TaskRow key={t.id} t={t} note={`${hm(t.visit_at!)} 방문 · ${place(a, t)}`} />)}{u(cur).map((t) => <TaskRow key={t.id} t={t} />)}</div> : <p className="empty">일정이 없어요.</p>}</section>
+      <div className="chips" role="group" aria-label="일정 종류">{[["", "모두"], ["influencer", "먹스타"], ["trial", "샤오홍슈·체험단"]].map(([k, n]) => <button key={k} aria-pressed={only === k} onClick={() => setOnly(k)}>{n}</button>)}</div>
+      <div className="week">{days.map((d) => <button key={d} aria-pressed={d === cur} className={d === now ? "now" : ""} onClick={() => setSel(d)}><b>{fmtDay(d)}</b>{v(d).length > 0 && <em className="tag sky">촬영·방문 {v(d).length}</em>}{u(d).length > 0 && <em className="tag lemon">마감 {u(d).length}</em>}</button>)}</div>
+      <section className="panel"><h2>{fmtDay(cur)}{cur === now && " 오늘"}</h2>{v(cur).length + u(cur).length ? <div className="list">{v(cur).map((t) => <TaskRow key={t.id} t={t} note={`${hm(t.visit_at!)} · ${KIND[t.kind]} · ${place(a, t)}`} />)}{u(cur).map((t) => <TaskRow key={t.id} t={t} />)}</div> : <p className="empty">일정이 없어요.</p>}</section>
     </Page>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { loadDetail, markRead, patchTask, removeTask, saveTask, send, uploadDesign, type Channel, type Detail, type Task } from "../api";
 import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, isLate, KIND, manages, myCompanies, nameOf, place, PRIORITY, STATUS, today, useApp, won } from "../lib";
-import { Fold, Picture, Sheet, Tag } from "../ui";
+import { Fold, Picture, Sheet, Tag, useDrop } from "../ui";
 import { PayAction } from "./More";
 
 export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void; onEdit: (d: Detail) => void }) {
@@ -12,7 +12,7 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
   return (
     <Sheet label={t.title} onClose={onClose}>
       <header className="head sm"><div><Tag t={t} />{t.priority > 0 && <em className={`tag ${t.priority === 2 ? "hot" : ""}`}>{PRIORITY[t.priority]}</em>}<em className={`tag t${t.status}`}>{STATUS[t.status]}</em><h1>{t.title}</h1></div><button onClick={onClose}>닫기</button></header>
-      <p className="sumline">{place(a, t)} · <span className={isLate(t) ? "late" : ""}>마감 {fmtDay(t.due)}</span>{t.visit_at && ` · 방문 ${fmtTime(t.visit_at)}`}</p>
+      <p className="sumline">{place(a, t)} · <span className={isLate(t) ? "late" : ""}>마감 {fmtDay(t.due)}</span>{t.visit_at && ` · 촬영·방문 ${fmtTime(t.visit_at)}`}</p>
       {canMove(a, t) && <div className="seg four" role="group" aria-label="진행 상태">{STATUS.map((s, i) => <button key={s} aria-pressed={t.status === i} disabled={!judge && (i === 3 || t.status === 3)} onClick={() => a.run(() => patchTask(t.id, { status: i }), `‘${s}’로 바꿨어요.`)}>{s}</button>)}</div>}
       {bad && <p className="empty">자세한 내용을 불러오지 못했어요. <button onClick={() => void load()}>다시 시도</button></p>}
       {!d && !bad && <p className="empty">불러오는 중</p>}
@@ -36,15 +36,16 @@ function Remove({ t, onDone }: { t: Task; onDone: () => void }) {
 }
 
 function Art({ t, d, judge }: { t: Task; d: Detail; judge: boolean }) {
-  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, b = d.brief;
+  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, b = d.brief, may = a.role.can_draw && t.status < 3;
+  const put = async (f: File) => { setBusy(true); await a.run(() => uploadDesign(t.id, f), "시안을 올렸어요. 확인 대기로 바뀌었어요."); setBusy(false); }, { over, drop } = useDrop((l) => { if (!busy) void put(l[0]); }, may);
   return (
-    <Fold title="디자인" sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : "아직 시안 없음"} open={t.status === 2}>
+    <div className={over ? "dropzone over" : "dropzone"} {...drop}><Fold title="디자인" sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : "아직 시안 없음"} open={t.status === 2}>
       {v && <Picture path={v.path} alt={`${v.no}차 시안`} big />}
       <dl><dt>쓰는 곳</dt><dd>{b?.used_for || "미정"}</dd><dt>크기</dt><dd>{b?.size || "미정"}</dd><dt>들어갈 문구</dt><dd className="pre">{b?.copy || "미정"}</dd></dl>
       <div className="btns">{judge && t.status === 2 && <><button className="main" onClick={() => a.run(() => patchTask(t.id, { status: 3 }), "시안을 확정했어요.")}>이 시안으로 확정</button><button onClick={() => a.run(() => patchTask(t.id, { status: 1 }), "작업 중으로 돌렸어요. 대화에 고칠 점을 남겨주세요.")}>수정 요청</button></>}
-        {a.role.can_draw && t.status < 3 && <><button disabled={busy} onClick={() => file.current!.click()}>{busy ? "올리는 중" : "시안 올리기"}</button><input ref={file} type="file" accept="image/*" hidden aria-label="시안 이미지" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; setBusy(true); await a.run(() => uploadDesign(t.id, f), "시안을 올렸어요. 확인 대기로 바뀌었어요."); setBusy(false); }} /></>}</div>
+        {may && <><button disabled={busy} onClick={() => file.current!.click()}>{busy ? "올리는 중" : "시안 올리기"}</button><input ref={file} type="file" accept="image/*" hidden aria-label="시안 이미지" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void put(f); }} /><span className="dragtip">시안을 여기로 끌어다 놓아도 돼요</span></>}</div>
       {old.length > 0 && <Fold title="이전 시안" sum={`${old.length}개`}>{old.map((x) => <figure key={x.id}><Picture path={x.path} alt={`${x.no}차 시안`} big /><figcaption>{x.no}차 · {nameOf(a, x.uploaded_by)} · {fmtTime(x.created_at)}</figcaption></figure>)}</Fold>}
-    </Fold>
+    </Fold></div>
   );
 }
 
@@ -101,7 +102,7 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
         <label>{store ? "언제까지" : "마감"}<input type="date" value={f.due} onChange={set("due")} /></label>
         {!store && <><label>담당<select value={f.assignee} onChange={set("assignee")}><option value="">담당 미정</option>{staff.map((m) => <option key={m.id} value={m.id}>{m.name} ({a.roles.find((x) => x.id === m.role_id)!.name})</option>)}</select></label>
           <label>중요도<select value={f.priority} onChange={set("priority")}>{PRIORITY.map((x, i) => <option key={x} value={i}>{x}</option>)}</select></label>
-          {["influencer", "trial", "content"].includes(f.kind) && <label>방문 일시<input type="datetime-local" value={f.visit} onChange={set("visit")} /></label>}</>}
+          {["influencer", "trial", "content"].includes(f.kind) && <label>촬영·방문 일시<input type="datetime-local" value={f.visit} onChange={set("visit")} /></label>}</>}
         {f.kind === "design" && <><label>쓰는 곳<input maxLength={200} placeholder="입간판, 메뉴판, 인스타그램" value={f.used_for} onChange={set("used_for")} /></label><label>크기<input maxLength={200} placeholder="600×1800mm" value={f.size} onChange={set("size")} /></label><label className="wide">들어갈 문구<textarea rows={2} maxLength={3000} value={f.copy} onChange={set("copy")} /></label></>}
         {store ? <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : <label className="wide">내부 메모 (매장·경리에게 안 보임)<textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
         {!store && manages(a) && (paid ? <p className="hint wide">지급이 끝난 비용은 바꿀 수 없어요.</p> : <><label>비용(원)<input type="number" min="1" step="1" inputMode="numeric" placeholder="없으면 비워두세요" value={f.amount} onChange={set("amount")} /></label><label>받는 곳<input maxLength={80} value={f.payee} onChange={set("payee")} /></label></>)}

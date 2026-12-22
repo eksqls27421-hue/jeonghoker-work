@@ -4,7 +4,7 @@ import type { Base, Channel, Part, ReportRow, Room, Task, Topic, Waiting } from 
 export const STATUS = ["요청", "진행 중", "확인 대기", "완료"];
 export const COST = ["승인 대기", "지급 대기", "지급 완료"];
 export const PRIORITY = ["보통", "중요", "긴급"];
-export const KIND: Record<string, string> = { influencer: "인플루언서", trial: "체험단·왕홍", ad: "광고", content: "콘텐츠", design: "디자인", sales: "영업", settle: "정산·서류", etc: "보고·기타" };
+export const KIND: Record<string, string> = { influencer: "먹스타·인플루언서", trial: "샤오홍슈·체험단", ad: "광고", content: "콘텐츠", design: "디자인", sales: "영업", settle: "정산·서류", etc: "보고·기타" };
 export const CHANNEL: Record<Channel, { name: string; who: string }> = {
   in: { name: "본사끼리", who: "대표·팀장·담당 마케터·디자인" }, st: { name: "매장과", who: "본사 담당자와 이 매장 점주·점장·매니저·직원" }, pay: { name: "정산", who: "대표·팀장·담당 마케터·경리" },
 };
@@ -17,6 +17,7 @@ export const weekday = (key: string) => new Date(key + "T00:00:00Z").getUTCDay()
 export const fmtDay = (key: string | null) => (key ? `${+key.slice(5, 7)}/${+key.slice(8)}(${"일월화수목금토"[weekday(key)]})` : "미정");
 export const hm = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { timeZone: KST, hour: "2-digit", minute: "2-digit", hour12: false });
 export const fmtTime = (iso: string) => `${fmtDay(dayKey(iso))} ${hm(iso)}`;
+export const man = (n: number) => `${Math.round(n / 1e4).toLocaleString("ko-KR")}만원`;
 export const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
 /** tasks는 맨 위에서 고른 회사(co)의 업무만. co가 비면 전체 */
@@ -46,8 +47,13 @@ export const homeDay = (a: Base) => (a.role.can_report ? writeDay() : hoursAgo(1
 export const PART: Record<Part, string> = { hall: "홀", kitchen: "주방", work: "업무" };
 export const NATIONS: [string, string][] = [["cn", "중국"], ["jp", "일본"], ["tw", "대만"], ["hk", "홍콩"], ["us", "미국"], ["eu", "유럽"], ["ru", "러시아"], ["au", "호주"], ["sea", "동남아"], ["etc", "그 밖"]];
 /** 보고 양식. 숫자는 detail의 같은 이름 칸에 들어간다 */
-export const SALES: [string, string][] = [["lunch", "런치 매출"], ["dinner", "디너 매출"], ["night", "나이트 매출"], ["delivery", "배달 매출"]];
-export const BOOKS: [string, string, string][] = [["bookToday", "오늘 예약(건)", "오늘 예약"], ["bookTodayPeople", "오늘 예약(명)", ""], ["bookNext", "내일 예약(건)", "내일 예약"], ["bookNextPeople", "내일 예약(명)", ""]];
+export const TIMES: [string, string][] = [["lunch", "런치 매출"], ["dinner", "디너 매출"], ["night", "나이트 매출"]];
+/** 배달앱을 나눠 적으면 배달 매출(delivery)은 그 합 */
+export const APPS: [string, string][] = [["d_baemin", "배달의민족"], ["d_coupang", "쿠팡이츠"], ["d_yogiyo", "요기요"], ["d_etc", "그 밖의 배달"]];
+export const VIA: [string, string][] = [["naver", "네이버"], ["catch", "캐치테이블"], ["phone", "전화"], ["etc", "그 밖"]];
+/** 예약: 경로별 건수는 t_naver(오늘), n_naver(내일)처럼, 합계는 bookToday·bookNext에 */
+export const BOOKS = [{ pre: "t_", sum: "bookToday", people: "bookTodayPeople", name: "오늘 예약" }, { pre: "n_", sum: "bookNext", people: "bookNextPeople", name: "내일 예약" }];
+export const NUMBERS = ["pos", "delivery", ...APPS.map(([k]) => k), ...TIMES.map(([k]) => k), ...BOOKS.flatMap((b) => [b.sum, b.people, ...VIA.map(([k]) => b.pre + k)])];
 export const TEXTS: Record<"hall" | "kitchen", [string, string, string][]> = {
   hall: [["voc", "고객 의견(VOC)", "기억에 남는 손님, 칭찬, 불편"], ["ops", "매장 운영", "행사, 단체, 진행 중인 일"], ["menu", "메뉴 판매", "신메뉴, 많이 나간 메뉴"], ["marketing", "마케팅", "이벤트, 체험단, 먹스타"], ["facility", "시설", "고장, 수리, 교체"], ["hr", "근무 인원", "홀 3명, 주방 2명, 파출 1명"]],
   kitchen: [["ops", "주방 운영", "서비스 속도, 라인 상황"], ["facility", "시설·위생", "냉장고, 가스, 라벨링"], ["menu", "메뉴", "신메뉴, 주력 메뉴 판매"], ["todo", "할 일", "내일 준비할 것"], ["hr", "근무 인원", "직원 9명, 파출 1명"]],
@@ -59,7 +65,9 @@ export const SPEND_KIND: Record<string, string> = { food: "식자재", drink: "�
 export const SPEND_STATUS = ["입금 대기", "입금 완료", "다시 확인"];
 export const mayPay = (a: Base, company: string) => a.role.can_pay && (a.role.see_all || a.memberCompanies.some((x) => x.member_id === a.me.id && x.company_id === company));
 
-export const roomName = (a: Base, r: Room) => r.kind === "dm" ? nameOf(a, r.peer) : r.kind === "store" ? a.stores.find((s) => s.id === r.store_id)?.name ?? "매장" : r.kind === "company" ? `${a.companies.find((c) => c.id === r.company_id)?.name ?? ""} 본사` : r.name;
+type Named = Pick<Room, "kind" | "name" | "company_id" | "store_id"> & { peer?: string | null };
+/** 바꾼 이름이 있으면 그 이름, 없으면 매장·회사 이름 */
+export const roomName = (a: Base, r: Named) => r.kind === "dm" ? nameOf(a, r.peer ?? null) : r.name ? r.name : r.kind === "store" ? a.stores.find((s) => s.id === r.store_id)?.name ?? "매장" : r.kind === "company" ? `${a.companies.find((c) => c.id === r.company_id)?.name ?? ""} 본사` : r.name;
 export const roomWho: Record<Room["kind"], string> = { notice: "전 직원에게 알림", hq: "본사 모두", company: "이 회사 담당", store: "이 매장과 본사 담당", group: "초대한 사람만", dm: "1:1 대화" };
 export const storeCo = (a: Base, id: string | null) => a.stores.find((s) => s.id === id)?.company_id;
 /** 맨 위에서 고른 회사에 맞는 것만 */
