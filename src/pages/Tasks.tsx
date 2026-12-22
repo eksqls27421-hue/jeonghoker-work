@@ -1,0 +1,33 @@
+import { useState } from "react";
+import { byDue, fmtDay, KIND, isLate, place, STATUS, useApp, myCompanies } from "../lib";
+import { Page, Tag, TaskList, TaskRow } from "../ui";
+
+export function Tasks({ company }: { company?: string }) {
+  const a = useApp(), hq = a.role.side === "hq", cos = hq ? myCompanies(a) : [];
+  const [q, setQ] = useState(""), [kind, setKind] = useState(""), [view, setView] = useState<"store" | "status">(hq ? "store" : "status"), [store, setStore] = useState<string | null>(null);
+  const co = cos.find((c) => c.id === company)?.id ?? "";
+  const list = a.tasks.filter((t) => (!co || t.company_id === co) && (!kind || t.kind === kind) && (!q.trim() || (t.title + place(a, t)).includes(q.trim())));
+  const open = list.filter((t) => t.status < 3);
+  const groups = [
+    ...a.stores.filter((s) => s.active && (co ? s.company_id === co : !hq || cos.some((c) => c.id === s.company_id))).map((s) => ({ id: s.id, name: s.name, items: open.filter((t) => t.store_id === s.id) })),
+    ...cos.filter((c) => !co || c.id === co).map((c) => ({ id: c.id, name: c.id === "wefun" ? "위펀 업무" : `${c.name} 공통`, items: open.filter((t) => !t.store_id && t.company_id === c.id) })),
+  ];
+  const cur = groups.find((g) => g.id === store);
+  return (
+    <Page title={hq ? "업무" : "우리 매장"} action={a.role.can_create && <button className="main" onClick={() => a.create(co ? { company_id: co } : undefined)}>{hq ? "업무 추가" : "본사에 요청하기"}</button>}>
+      {cos.length > 1 && <div className="chips" role="group" aria-label="회사"><a href="#/tasks" aria-current={!co}>전체</a>{cos.map((c) => <a key={c.id} href={`#/tasks/${c.id}`} aria-current={co === c.id}>{c.name}</a>)}</div>}
+      <div className="filters"><input type="search" aria-label="검색" placeholder="제목, 매장, 거래처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="종류" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">종류 전체</option>{Object.entries(KIND).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+        {hq && <div className="seg" role="group" aria-label="보는 방식"><button aria-pressed={view === "store"} onClick={() => setView("store")}>매장별</button><button aria-pressed={view === "status"} onClick={() => setView("status")}>진행별</button></div>}</div>
+      {q.trim() ? <section className="panel"><h2>검색 결과 {list.length}건</h2><TaskList items={list} empty="맞는 업무가 없어요. 다른 단어로 찾아보세요." /></section>
+        : view === "store" ? <>
+          {cur && <section className="panel"><header className="head sm"><h2>{cur.name}</h2><button onClick={() => setStore(null)}>접기</button></header><TaskList items={cur.items} empty="진행 중인 업무가 없어요." /></section>}
+          <div className="stores">{groups.map((g) => {
+            const late = g.items.filter(isLate).length, next = [...g.items].sort(byDue)[0];
+            return <button key={g.id} className="store" aria-pressed={store === g.id} onClick={() => { setStore(store === g.id ? null : g.id); document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" }); }}>
+              <b>{g.name}</b><strong className={g.items.length ? "" : "zero"}>{g.items.length}</strong><small>{late ? <span className="late">마감 지난 일 {late}건</span> : next ? `다음 마감 ${fmtDay(next.due)}` : "진행 중인 업무 없음"}</small></button>;
+          })}</div></>
+        : <div className="board">{STATUS.map((s, i) => { const l = list.filter((t) => t.status === i).sort(byDue); return <section key={s} className={`col c${i}`}><h2>{s}<span>{l.length}</span></h2>{l.map((t) => <div key={t.id} className="cardx"><Tag t={t} /><TaskRow t={t} /></div>)}{!l.length && <p className="empty">없음</p>}</section>; })}</div>}
+    </Page>
+  );
+}
