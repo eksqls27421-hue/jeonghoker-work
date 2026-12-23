@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { Base, Channel, Note, Part, ReportRow, Room, Signup, Task, Topic, Waiting } from "./api";
+import type { Approval, Base, Channel, Note, Part, ReportRow, Room, Signup, Task, Topic, Waiting } from "./api";
 
 export const STATUS = ["요청", "진행 중", "확인 대기", "완료"];
 export const COST = ["승인 대기", "지급 대기", "지급 완료"];
@@ -17,16 +17,31 @@ export const weekday = (key: string) => new Date(key + "T00:00:00Z").getUTCDay()
 export const fmtDay = (key: string | null) => (key ? `${+key.slice(5, 7)}/${+key.slice(8)}(${"일월화수목금토"[weekday(key)]})` : "미정");
 export const hm = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { timeZone: KST, hour: "2-digit", minute: "2-digit", hour12: false });
 export const fmtTime = (iso: string) => `${fmtDay(dayKey(iso))} ${hm(iso)}`;
+/** 올린 시각과 고친 시각 */
+export const stampOf = (made: string, edited?: string | null) => `올림 ${fmtTime(made)}${edited && +new Date(edited) - +new Date(made) > 6e4 ? ` · 수정됨 ${dayKey(edited) === dayKey(made) ? hm(edited) : fmtTime(edited)}` : ""}`;
 export const man = (n: number) => `${Math.round(n / 1e4).toLocaleString("ko-KR")}만원`;
 export const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
 /** tasks는 맨 위에서 고른 회사(co)의 업무만. co가 비면 전체 */
 type RunFn = (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
-export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; waiting: Waiting[]; signups: Signup[]; /** 안 본 메뉴 변경 */ changes: number[]; /** 확인·이모티콘·중요 표시 */ notes: Map<string, Note>; reloadNotes: () => Promise<void>; tick: Record<Topic, number>; co: string; setCo: (id: string) => void; reload: () => Promise<void>; reloadRooms: () => Promise<void>; reloadSpend: () => Promise<void>; /** 저장하고 업무 목록까지 다시 읽는다 */ run: RunFn; /** 저장만 하고 화면이 스스로 다시 읽는다 */ quick: RunFn; open: (id: number) => void; create: (preset?: Partial<Task>) => void };
+export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; waiting: Waiting[]; signups: Signup[]; /** 안 본 메뉴 변경 */ changes: number[]; /** 확인·이모티콘·중요 표시 */ notes: Map<string, Note>; /** 대표 승인 상태 */ approvals: Approval[]; reloadNotes: () => Promise<void>; tick: Record<Topic, number>; co: string; setCo: (id: string) => void; reload: () => Promise<void>; reloadRooms: () => Promise<void>; reloadSpend: () => Promise<void>; /** 저장하고 업무 목록까지 다시 읽는다 */ run: RunFn; /** 저장만 하고 화면이 스스로 다시 읽는다 */ quick: RunFn; open: (id: number) => void; create: (preset?: Partial<Task>, /** 촬영 가이드에서 들고 온 사진 */ start?: { files?: File[]; menu?: string; then?: () => void }) => void };
 export const AppCtx = createContext<App>(null!);
 export const useApp = () => useContext(AppCtx);
 
 export const nameOf = (a: Base, id: string | null) => (id ? a.members.find((m) => m.id === id)?.name ?? "알 수 없음" : "담당 미정");
+/** 소속, 직급, 이름을 함께: "대목 점장 ○○", 본사는 "마케터 ○○" */
+export const whoIs = (a: Base, id: string, store: string | null = null) => {
+  const m = a.members.find((x) => x.id === id), r = a.roles.find((x) => x.id === m?.role_id); if (!m || !r) return nameOf(a, id);
+  const own = a.memberStores.filter((x) => x.member_id === id).map((x) => x.store_id), at = r.side === "store" ? a.stores.find((s) => s.id === (store && (!own.length || own.includes(store)) ? store : own[0])) : null;
+  return [at?.name, r.name, m.name].filter(Boolean).join(" ");
+};
+/** 대표·팀장이 보낸 것은 지시, 나머지는 요청 */
+export const orderWord = (a: Base, t: Task) => (t.ordered && a.roles.find((r) => r.id === a.members.find((m) => m.id === t.created_by)?.role_id)?.see_all ? "지시" : "요청");
+export const mayOrder = (a: Base) => a.role.side === "hq" || a.role.can_report;
+export const doerOf = (a: Base, t: Task) => (t.assignee ? whoIs(a, t.assignee, t.store_id) : t.ordered && t.store_id ? `${a.stores.find((s) => s.id === t.store_id)?.name ?? "매장"} 모두` : "미정");
+export const atSpot = (t: { store_id: string | null; company_id: string }, v: string) => !v || (v.startsWith("co:") ? !t.store_id && t.company_id === v.slice(3) : t.store_id === v);
+export const spotOf = (v: string) => (v.startsWith("co:") ? { company_id: v.slice(3) } : v ? { store_id: v } : {});
+export const askedOf = (a: Base, t: Task) => (t.assignee === t.created_by ? `담당: ${whoIs(a, t.created_by, t.store_id)} (직접 등록)` : `${orderWord(a, t)}: ${whoIs(a, t.created_by, t.store_id)} → 담당: ${doerOf(a, t)}`);
 export const place = (a: Base, t: Task) => (t.store_id ? a.stores.find((s) => s.id === t.store_id)?.name ?? "" : (a.companies.find((c) => c.id === t.company_id)?.name ?? "") + (t.client ? ` · ${t.client}` : ""));
 export const isLate = (t: Task) => t.status < 3 && !!t.due && t.due < today();
 export const manages = (a: Base) => a.role.see_all || a.role.see_company;

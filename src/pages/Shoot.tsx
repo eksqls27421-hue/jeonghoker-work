@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isBlurry } from "../sharp";
+import { useApp } from "../lib";
 import { Notice, useDrop } from "../ui";
 
 /** 틀은 100×125(4:5) 같은 화면 비율 안에서 그린다. w, h는 화면 폭에 대한 %다 */
@@ -93,12 +94,14 @@ export function Blurry({ list, camera, onRetake, onKeep }: { list: { url: string
 }
 
 /** 요청과 상관없이 찍어서 휴대폰에 저장하거나 다른 앱으로 보낼 때 */
-export function ShootButton() {
-  const [open, setOpen] = useState(false);
+export function ShootButton({ spot = {} }: { spot?: { store_id?: string; company_id?: string } }) {
+  const a = useApp(), [open, setOpen] = useState(false), [got, setGot] = useState<Shot[] | null>(null), [menu, setMenu] = useState("");
   const out = async (l: Shot[]) => {
-    const files = l.map((s) => s.file); setOpen(false);
+    const files = l.map((s) => s.file); setGot(null);
     try { if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files })) { await navigator.share({ files }); return; } } catch (e) { if ((e as Error).name === "AbortError") return; }
     for (const s of l) { const x = document.createElement("a"); x.href = s.url; x.download = s.file.name; x.click(); await new Promise((r) => setTimeout(r, 300)); }
   };
-  return <><button type="button" onClick={() => setOpen(true)}>촬영 가이드</button>{open && <Shoot done="저장" onClose={() => setOpen(false)} onShots={(l) => void out(l)} />}</>;
+  return <><button type="button" onClick={() => setOpen(true)}>촬영 가이드</button>{open && <Shoot done="저장" onClose={() => setOpen(false)} onShots={(l) => { setOpen(false); if (a.role.can_create) { setMenu(""); setGot(l); } else void out(l); }} />}
+    {got && <Notice title="이 사진으로 디자인 요청할까요?" text={`찍은 사진 ${got.length}장이 요청에 바로 붙어요. ‘아니요’를 누르면 사진만 저장돼요.`} pics={got.map((s) => s.url)} acts={[["예, 요청할게요", () => { const files = got.map((s) => { URL.revokeObjectURL(s.url); return s.file; }); setGot(null); a.create({ kind: "design", ...spot }, { files, menu: menu.trim() }); }], ["아니요, 사진만 저장", () => void out(got)]]}>
+      <label className="ask">메뉴 이름<input maxLength={60} placeholder="예: 겨울 전골" value={menu} onChange={(e) => setMenu(e.target.value)} /></label></Notice>}</>;
 }

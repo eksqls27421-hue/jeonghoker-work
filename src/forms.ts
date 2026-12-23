@@ -15,6 +15,8 @@ export const FORMS: Form[] = [
 ];
 /** 무엇을 만드는지. 원문 양식에 없는 칸이라 form.make에 따로 담고, 여러 개면 쉼표로 잇는다 */
 export const MAKES = ["메뉴판", "POP", "티오더", "배너", "포스터", "SNS 이미지"];
+/** 매장에서 꼭 적을 칸. 나머지는 접어 둔다 */
+export const SHORT = ["tell", "sort", "when", "change", "part", "rank", "hours", "pay", "contact"];
 export const makesOf = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 export type Answers = Record<string, string>;
 const COLS = ["used_for", "size", "copy"] as const;
@@ -23,14 +25,14 @@ export const answersOf = (b: Brief | null | undefined): Answers => ({ ...b?.form
 /** 저장할 모양으로 나눈다. 다른 양식의 답은 버린다 */
 export function split(id: string, v: Answers) {
   const has = (k: string) => (formOf(id).fields.some((f) => f.k === k) ? (v[k] ?? "").trim() : "");
-  return { brief: Object.fromEntries(COLS.map((k) => [k, k === "copy" ? has(k) : has(k).slice(0, 200)])), form: { type: id, ...(id !== "hire" && makesOf(v.make).length && { make: makesOf(v.make).join(", ").slice(0, 200) }), ...Object.fromEntries(formOf(id).fields.filter((f) => !COLS.includes(f.k as never) && has(f.k)).map((f) => [f.k, has(f.k)])) } as Answers };
+  return { brief: Object.fromEntries(COLS.map((k) => [k, k === "copy" ? has(k) : has(k).slice(0, 200)])), form: { type: id, ...(id !== "hire" && makesOf(v.make).length && { make: makesOf(v.make).join(", ").slice(0, 200) }), ...Object.fromEntries(["by", "tel"].filter((k) => v[k]?.trim()).map((k) => [k, v[k].trim().slice(0, 60)])), ...Object.fromEntries(formOf(id).fields.filter((f) => !COLS.includes(f.k as never) && has(f.k)).map((f) => [f.k, has(f.k)])) } as Answers };
 }
 /** 제목을 비워두면 양식에서 짧게 만든다 */
-export function titleOf(id: string, v: Answers) {
+export function titleOf(id: string, v: Answers, menu = "") {
   const one = (s?: string) => (s ?? "").trim().split("\n")[0].slice(0, 50);
   if (id === "hire") return [one(v.part), one(v.rank), "채용 공고"].filter(Boolean).join(" ");
   if (id === "menu") return [one(v.sort) || "메뉴 변경", one(v.change)].filter(Boolean).join(": ");
-  return one(v.point) || one(v.goal) || (one(v.used_for) ? `${one(v.used_for)} 디자인` : "디자인 요청");
+  return one(v.point) || one(v.goal) || (one(v.used_for) ? `${one(v.used_for)} 디자인` : [one(menu), makesOf(v.make)[0]].filter(Boolean).join(" ") || "디자인 요청");
 }
 export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.ing && `재료 ${m.ing}`].filter(Boolean).join(" / ");
 

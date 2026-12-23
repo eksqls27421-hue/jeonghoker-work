@@ -10,7 +10,7 @@ export const ID_DOMAIN = "@id.jeonghoker.invalid";
 export type Role = {
   id: string; name: string; side: "hq" | "store"; rank: number; see_all: boolean; see_company: boolean; see_design: boolean; see_paid: boolean; visits_only: boolean;
   can_memo: boolean; can_art: boolean; can_cost: boolean; can_pay: boolean; can_draw: boolean; can_create: boolean;
-  chat_in: boolean; chat_st: boolean; chat_pay: boolean; can_invite_store: boolean; can_report: boolean; see_report: boolean;
+  chat_in: boolean; chat_st: boolean; chat_pay: boolean; can_invite_store: boolean; can_report: boolean; see_report: boolean; /** 매장 직원 관리(점장) */ can_staff: boolean; /** 승인·반려(대표) */ can_approve: boolean;
 };
 export type Member = { id: string; name: string; role_id: string; is_admin: boolean; active: boolean };
 export type Company = { id: string; name: string; sort: number };
@@ -22,6 +22,8 @@ export type Task = {
   assignee: string | null; created_by: string; due: string | null; visit_at: string | null; shared: boolean;
   amount: number | null; payee: string | null; cost_status: number | null; versions: number; last_path: string | null;
   last_body: string | null; last_author: string | null; last_at: string | null; last_channel: Channel | null; unread: number;
+  /** @·#으로 보낸 지시·요청과 가장 최근 진행 상황 */ ordered: boolean; step: string | null; step_by: string | null;
+  created_at: string; /** 내용을 고친 시각 */ edited_at: string | null; /** 마지막 시안 */ version_at: string | null;
 };
 export type Version = { id: number; no: number; path: string; uploaded_by: string; created_at: string };
 export type Message = { id: number; channel: Channel; author: string; body: string; created_at: string };
@@ -30,7 +32,9 @@ export type Brief = { used_for: string; size: string; copy: string; form: Record
 export type Lang = "en" | "zh" | "ja";
 export type MenuItem = { name: string; price: number | null; /** 들어가는 재료 */ ing: string; /** 한국어 설명 */ desc: string } & Partial<Record<Lang, { name: string; desc: string }>>;
 export type Photo = { id: number; slot: "food" | "ref"; path: string; caption: string; added_by: string; created_at: string };
-export type Detail = { memo: string; brief: Brief | null; versions: Version[]; photos: Photo[]; messages: Message[] };
+export type Detail = { memo: string; brief: Brief | null; versions: Version[]; photos: Photo[]; messages: Message[]; steps: Step[] };
+/** 지시·요청의 진행 상황. status가 비어 있으면 처음 보낸 글이다 */
+export type Step = { id: number; author: string; status: number | null; body: string; created_at: string };
 export type Base = {
   me: Member; role: Role; roles: Role[]; members: Member[]; companies: Company[]; stores: Store[];
   memberCompanies: { member_id: string; company_id: string }[]; memberStores: { member_id: string; store_id: string }[];
@@ -63,13 +67,14 @@ export async function loadBase(uid: string): Promise<Base | null> {
 export const loadTasks = async () => ok(await db.rpc("task_summaries")) as Task[];
 const toBrief = (b: (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null): Brief | null => { if (!b) return null; const { items = [], ...form } = b.form as Record<string, string> & { items?: MenuItem[] }; return { ...b, form: form as Record<string, string>, items }; };
 export async function loadDetail(id: number): Promise<Detail> {
-  const [n, b, v, m, p] = await Promise.all([
+  const [n, b, v, m, p, s] = await Promise.all([
     db.from("task_notes").select("memo").eq("task_id", id).maybeSingle(), db.from("design_briefs").select("used_for,size,copy,form").eq("task_id", id).maybeSingle(),
     db.from("design_versions").select("id,no,path,uploaded_by,created_at").eq("task_id", id).order("no", { ascending: false }),
     db.from("messages").select("id,channel,author,body,created_at").eq("task_id", id).order("id"),
     db.from("design_photos").select("id,slot,path,caption,added_by,created_at").eq("task_id", id).order("id"),
+    db.from("task_steps").select("id,author,status,body,created_at").eq("task_id", id).order("id"),
   ]);
-  return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: toBrief(ok(b) as (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null), versions: ok(v) as Version[], photos: ok(p) as Photo[], messages: ok(m) as Message[] };
+  return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: toBrief(ok(b) as (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null), versions: ok(v) as Version[], photos: ok(p) as Photo[], messages: ok(m) as Message[], steps: ok(s) as Step[] };
 }
 export async function markRead(id: number) { ok(await db.rpc("read_task", { p_task: id })); }
 export const saveTask = async (p: object) => ok(await db.rpc("save_task", { p })) as number;
@@ -78,7 +83,21 @@ async function touch(q: PromiseLike<{ data: unknown[] | null; error: { message: 
 }
 export const patchTask = (id: number, p: Partial<Pick<Task, "status" | "shared" | "assignee">>) => touch(db.from("tasks").update(p).eq("id", id).select("id"));
 export const removeTask = (id: number) => touch(db.from("tasks").delete().eq("id", id).select("id"));
+/** 업무·보고·비용의 대표 승인. status 0 대기, 1 승인, 2 반려. 이유는 요청한 사람과 담당자, 대표에게만 온다 */
+export type Approval = { kind: "task" | "report" | "cost"; ref: number; status: number; asked_by: string; asked_at: string; decided_at: string | null; reason: string; store_id: string | null; company_id: string | null; title: string };
+export const loadApprovals = async () => ok(await db.rpc("approval_list")) as Approval[];
+export async function askApproval(p_kind: Approval["kind"], p_ref: number) { ok(await db.rpc("ask_approval", { p_kind, p_ref })); }
+export async function decideApproval(p_kind: Approval["kind"], p_ref: number, p_ok: boolean | null, p_reason = "") { ok(await db.rpc("decide_approval", { p_kind, p_ref, p_ok, p_reason })); }
+/** 업무를 맡길 수 있는 본사 사람과 담당 회사. 매장에는 자기 회사를 맡은 디자이너만 온다 */
+export type Doer = { member_id: string; companies: string[] };
+export const taskDoers = async () => ok(await db.rpc("task_doers")) as Doer[];
 export const setCost = (id: number, status: number) => touch(db.from("task_costs").update({ status }).eq("task_id", id).select("task_id"));
+/** 내가 지시·요청을 보낼 수 있는 사람과 그 사람의 매장·회사 */
+export type Target = { member_id: string; role_id: string; stores: string[]; companies: string[] };
+export const orderTargets = async () => ok(await db.rpc("order_targets")) as Target[];
+export type To = { store_id: string | null; company_id: string | null; assignee: string | null };
+export const sendOrder = async (p: { title: string; due: string | null; body: string; to: To[] }) => ok(await db.rpc("send_order", { p })) as number[];
+export async function stepTask(p_task: number, p_status: number, p_body: string) { ok(await db.rpc("step_task", { p_task, p_status, p_body })); }
 export async function send(task_id: number, channel: Channel, body: string) { ok(await db.from("messages").insert({ task_id, channel, body })); }
 
 /** 휴대폰 사진도 가볍게 JPEG로 줄인다 */
@@ -123,6 +142,8 @@ export async function describe(task: number, name: string, ing: string): Promise
   if (!r.ok) throw new Error(j.error ?? "설명을 만들지 못했어요.");
   return j;
 }
+/** 나만 보는 메모 */
+export const saveMemo = async (task_id: number, memo: string) => { ok(await db.from("task_notes").upsert({ task_id, memo }, { onConflict: "task_id,member_id" })); };
 export const saveForm = (task: number, form: Record<string, string>, items: MenuItem[]) => touch(db.from("design_briefs").update({ form: { ...form, ...(items.length && { items }) } }).eq("task_id", task).select("task_id"));
 /** 인쇄물에도 쓰므로 대화 사진보다 크게 남긴다 */
 export async function addPhoto(task: number, uid: string, file: File, slot: "food" | "ref", caption = "") {
@@ -246,7 +267,7 @@ export const createRoom = async (p_name: string, p_members: string[]) => ok(awai
 // ── 보고 ─────────────────────────────────────────────
 export type Part = "hall" | "kitchen" | "work";
 export type Item = { t: string; done?: boolean };
-export type ReportDetail = { [k: string]: unknown; items?: Item[]; foreign?: Record<string, number> };
+export type ReportDetail = { [k: string]: unknown; items?: Item[]; /** 붙인 링크 주소 */ links?: string[]; foreign?: Record<string, number> };
 export type ReportRow = {
   id: number; part: Part; store_id: string | null; day: string; author: string; sales: number | null; teams: number | null; foreign_teams: number | null; purchase: number | null; last_week: number | null; month_sales: number | null; month_purchase: number | null;
   line: string; items: number | null; done: number | null; files: number; comments: number; last_comment: string | null; checked: boolean; checks: number; created_at: string;
@@ -310,6 +331,19 @@ export async function registerPush() {
   ok(await db.rpc("save_push", { p_endpoint: sub.endpoint, p_p256dh: j.keys!.p256dh, p_auth: j.keys!.auth }));
 }
 /** 로그아웃하면 이 기기로 더는 알림이 오지 않게 한다 */
+/** 이 기기의 알림을 끈다. 다른 기기는 그대로 온다 */
+export async function stopPush() {
+  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (!sub) return;
+  ok(await db.rpc("stop_push", { p_endpoint: sub.endpoint })); await sub.unsubscribe();
+}
+/** 지금 비밀번호가 맞는지 다시 로그인해서 확인한 뒤 바꾼다 */
+export async function changePassword(now: string, next: string) {
+  if (DEMO) throw new Error(DEMO_NO);
+  const email = (await db.auth.getUser()).data.user?.email ?? "", r = await db.auth.signInWithPassword({ email, password: now });
+  if (r.error) throw new Error(/invalid/i.test(r.error.message) ? "지금 비밀번호가 맞지 않아요." : r.error.message);
+  const s = await db.auth.updateUser({ password: next });
+  if (s.error) throw new Error(/different/i.test(s.error.message) ? "지금과 다른 비밀번호를 적어주세요." : s.error.message);
+}
 export async function signOut() {
   if (DEMO) return leaveDemo();
   try {
@@ -320,7 +354,7 @@ export async function signOut() {
 }
 
 export type Topic = "tasks" | "rooms" | "reports" | "spend" | "notes";
-const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"], notes: ["item_marks", "voc_posts", "events"] };
+const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs", "task_steps", "approvals"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"], notes: ["item_marks", "voc_posts", "events", "my_notes"] };
 export function watch(onChange: (t: Topic) => void, onBack: () => void) {
   if (DEMO) return () => {};
   const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
@@ -374,6 +408,14 @@ export const trialSetup = async (p_master: string, p_bot: string, p_muk: string)
 export type SiteLogin = { store_id: string; site: string; ok: boolean; checked_at: string };
 export const loadLogins = async () => ok(await db.from("site_logins").select("*")) as SiteLogin[];
 export const collectSetup = async () => ok(await db.rpc("collect_setup")) as string;
+
+// ── 나만 보는 메모장 ───────────────────────────────────
+export type MyNote = { id: number; kind: "note" | "todo"; body: string; pinned: boolean; done: boolean; due: string | null; at: string | null; updated_at: string };
+export const loadMine = async () => ok(await db.from("my_notes").select("id,kind,body,pinned,done,due,at,updated_at").order("id", { ascending: false }).limit(1000)) as MyNote[];
+export const loadMyDays = async (from: string, to: string) => ok(await db.from("my_notes").select("id,kind,body,pinned,done,due,at,updated_at").gte("due", from).lte("due", to)) as MyNote[];
+export const addMine = async (x: Partial<MyNote>) => { ok(await db.from("my_notes").insert(x)); };
+export const patchMine = (id: number, x: Partial<MyNote>) => touch(db.from("my_notes").update(x).eq("id", id).select("id"));
+export const dropMine = async (id: number) => { ok(await db.from("my_notes").delete().eq("id", id)); };
 
 // ── 함께 쓰는 달력 ─────────────────────────────────────
 export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "etc"; title: string; day: string; at: string | null; repeat: "" | "week" | "month"; until: string | null; memo: string; everyone: boolean; people: string[]; stores: string[]; companies: string[]; created_by: string };

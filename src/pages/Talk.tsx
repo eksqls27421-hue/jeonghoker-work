@@ -5,6 +5,7 @@ import { FileLink, Fold, Long, Picture, Sheet, useDrop } from "../ui";
 import { PeoplePick } from "./Rooms";
 
 import { EMOJI } from "../marks";
+import { useOrder } from "../order";
 const gist = (q: Quote) => (q.deleted ? "지운 메시지" : q.body.replace(/\s+/g, " ").slice(0, 80) || (q.is_image ? "사진" : q.file_name ?? "파일"));
 const tint = (id: string) => `f${[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 5}`;
 /** 이 글을 볼 수 있는 사람 가운데 읽은 사람과 아직 안 읽은 사람 */
@@ -53,10 +54,12 @@ export function Talk({ r, wide, onClose, folders, reloadFolders }: { r: Room; wi
     });
   };
   const attach = (l: File[]) => post(l.map((f) => ({ key: ++seq, body: "", file: f })));
-  const go = async () => {
+  const order = useOrder({ store: r.store_id, company: r.company_id, people: r.peer ? [r.peer] : [] });
+  const go = async (sure = false) => {
     const x = text.trim();
     if (mode?.edit) { if (!x) return; if (x === mode.p.body || await a.quick(() => editPost(mode.p.id, x))) { calm(); await again(); } return; }
     if (!x && !tray.length) return;
+    if (!sure && order.ask(x, () => void go(true))) return;
     const l: Waiting[] = tray.map((f) => ({ key: ++seq, body: "", file: f })); if (x) l.push({ key: ++seq, body: x, reply: mode?.p });
     setTray([]); put(""); setMode(null); post(l);
   };
@@ -95,7 +98,7 @@ export function Talk({ r, wide, onClose, folders, reloadFolders }: { r: Room; wi
                   {p.reply_to && !p.deleted && <button className="quote" onClick={() => p.reply && void jump(p.reply.id)}><b>{p.reply ? `${nameOf(a, p.reply.author)}에게 답장` : "답장"}</b>{p.reply ? gist(p.reply) : "볼 수 없는 메시지"}</button>}
                   {p.deleted ? <p className="gone">지운 메시지예요</p> : p.file_path ? (p.is_image ? <button className="shot" aria-label={`${nameOf(a, p.author)}이(가) 보낸 사진 크게 보기`} onClick={() => setPhoto(p.id)}><Picture path={p.file_path} bucket="files" alt="" /></button> : <FileLink f={{ path: p.file_path, name: p.file_name ?? "파일", img: false }} />) : <Long text={p.body} />}
                 </div>
-                  <div className="meta">{!p.deleted && no.length > 0 && <button className="left" aria-label={`안 읽은 사람 ${no.length}명 보기`} onClick={() => setWho(p.id)}>{no.length}</button>}{(last || p.edited_at) && <time>{p.edited_at && !p.deleted && "수정됨 "}{last && hm(p.created_at)}</time>}</div>
+                  <div className="meta">{!p.deleted && no.length > 0 && <button className="left" aria-label={`안 읽은 사람 ${no.length}명 보기`} onClick={() => setWho(p.id)}>{no.length}</button>}{(last || p.edited_at) && <time>{p.edited_at && !p.deleted && `수정됨 ${hm(p.edited_at)} `}{last && hm(p.created_at)}</time>}</div>
                   {!p.deleted && <button className="dots" aria-label="메시지 메뉴" onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); setMenu({ p, x: b.left, y: b.bottom }); }}>⋯</button>}</div>
                 {marks.length > 0 && <div className="marks">{marks.map(({ e, l }) => <button key={e} aria-pressed={l.some((x) => x.member_id === me)} title={l.map((x) => nameOf(a, x.member_id)).join(", ")} onClick={() => void a.quick(async () => { await react(p.id, l.some((x) => x.member_id === me) ? "" : e); await load(); })}>{e} {l.length}</button>)}</div>}
                 {p.id === lastMine?.id && yes.length > 0 && <button className="readby" onClick={() => setWho(p.id)}>읽음 {yes.slice(0, 3).map((s) => nameOf(a, s.member_id)).join(", ")}{yes.length > 3 && ` 외 ${yes.length - 3}명`}</button>}
@@ -110,9 +113,11 @@ export function Talk({ r, wide, onClose, folders, reloadFolders }: { r: Room; wi
       {canWrite ? <form className="say" onSubmit={(e) => { e.preventDefault(); void go(); }}>
         {mode && <div className="bar1"><span><b>{mode.edit ? "메시지 수정" : `${nameOf(a, mode.p.author)}에게 답장`}</b>{gist(mode.p)}</span><button type="button" onClick={calm}>취소</button></div>}
         {tray.length > 0 && <div className="tray">{tray.map((f, i) => <Staged key={i} f={f} onRemove={() => setTray(tray.filter((_, j) => j !== i))} />)}</div>}
+        {!mode?.edit && order.tip(text, put, input)}
         <button type="button" className="plus" aria-label="사진이나 파일 보내기" disabled={mode?.edit} onClick={() => file.current!.click()}>＋</button><input ref={file} type="file" multiple hidden aria-label="보낼 파일" onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ""; if (l.length) attach(l); }} />
         <textarea ref={input} rows={1} maxLength={4000} aria-label="메시지" placeholder={tray.length ? `${tray.length}개 보내기` : "메시지"} value={text} onPaste={paste} onChange={(e) => put(e.target.value)} onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Escape" && (mode || tray.length)) { e.preventDefault(); e.stopPropagation(); setTray([]); calm(); } if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); void go(); } }} /><button className="main" disabled={!text.trim() && !tray.length}>{mode?.edit ? "저장" : "보내기"}</button></form>
         : <p className="hint">공지는 대표와 팀장이 써요. 질문은 새 대화로 남겨주세요.</p>}
+      {order.sheet}
       {menu && <PostMenu r={r} m={menu} onClose={() => setMenu(null)} onReply={canWrite ? () => start(false, menu.p) : undefined} onEdit={canWrite ? () => start(true, menu.p) : undefined} onWho={() => setWho(menu.p.id)} again={again} />}
       {who !== null && posts?.some((p) => p.id === who) && <WhoRead p={posts.find((p) => p.id === who)!} seats={seats} onClose={() => setWho(null)} />}
       {photo !== null && <Viewer l={photos} at={photo} setAt={setPhoto} />}

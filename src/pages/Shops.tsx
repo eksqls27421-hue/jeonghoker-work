@@ -4,6 +4,7 @@ import { dropVoc, loadBoards, loadLogins, loadVocPosts, saveBoard, saveVoc, say,
 import { bookText, dayIn, FROM, heads, hours, lunch, must, PARTS, readBookHtml, readBookText, readTrend, readVoc, SRC, srcSum, storeIn, TAGS, tagsOf, vocSum, vocText, type Book, type Review, type Row, type Voc } from "../boards";
 import { addDays, fmtDay, fmtTime, inCo, manages, nameOf, today, useApp } from "../lib";
 import { Fold, Page, Sheet, useDrop } from "../ui";
+import { useOrder } from "../order";
 
 type Kind = "book" | "voc";
 const OBJ: Record<Kind, string> = { book: "예약을", voc: "리뷰를" }, SUB: Record<Kind, string> = { book: "예약이", voc: "리뷰가" };
@@ -97,13 +98,14 @@ const Revs = ({ l, flip }: { l: Review[]; flip?: (r: Review, k: "bad" | "good") 
 const SITES: Record<string, string> = { naver: "네이버", catch: "캐치테이블", google: "구글", delivery: "배달앱", blog: "블로그" }, POST = { voice: "의견", action: "조치", reply: "답장" };
 /** 대표·팀장과 그 매장 점주·점장이 쓰는 의견과 조치. 정리본이 없는 날에도 쓴다 */
 function VocPosts({ store, day, list, onChanged }: { store: Store; day: string; list: VocPost[]; onChanged: () => void }) {
-  const a = useApp(), may = a.role.see_all || (a.role.can_invite_store && a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === store.id)), [kind, setKind] = useState<VocPost["kind"]>(may ? "voice" : "reply"), [body, setBody] = useState(""), [edit, setEdit] = useState<number | null>(null), [busy, setBusy] = useState(false);
+  const a = useApp(), may = a.role.see_all || (a.role.can_invite_store && a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === store.id)), [kind, setKind] = useState<VocPost["kind"]>(may ? "voice" : "reply"), [body, setBody] = useState(""), [edit, setEdit] = useState<number | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLTextAreaElement>(null), order = useOrder({ store: store.id });
   const save = async () => { setBusy(true); if (await a.quick(() => saveVoc(edit, store.id, day, kind, body), edit ? "고쳤어요." : "올렸어요.")) { setBody(""); setEdit(null); onChanged(); } setBusy(false); };
   return <section className="panel posts"><h2>의견, 조치, 답장 {list.length > 0 && <small className="off">{list.length}개</small>}</h2>
-    {list.length ? <ul className="revs">{list.map((p) => <li key={p.id}><p><em className={`tag ${p.kind === "action" ? "mint" : "lilac"}`}>{POST[p.kind]}</em><b>{nameOf(a, p.author)}</b> <small className="off">{fmtTime(p.created_at)}{p.edited_at && " · 고침"}</small>{p.author === a.me.id && (may || p.kind === "reply") && <span><button onClick={() => { setEdit(p.id); setKind(p.kind); setBody(p.body); }}>고치기</button><button onClick={() => { if (confirm("이 글을 지울까요?")) void a.quick(() => dropVoc(p.id), "지웠어요.").then((ok) => { if (ok) onChanged(); }); }}>지우기</button></span>}</p><p className="pre">{p.body}</p></li>)}</ul> : <p className="empty">아직 글이 없어요.</p>}
-    <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>{may && <div className="chips wide" role="group" aria-label="글 종류">{(["voice", "action", "reply"] as const).map((k) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{POST[k]}</button>)}</div>}
-      <label className="wide">{kind === "voice" ? "의견" : kind === "action" ? "조치한 일" : "답장"}<textarea rows={3} required maxLength={4000} value={body} placeholder={kind === "voice" ? "리뷰를 보고 든 생각이나 부탁" : kind === "action" ? "무엇을 어떻게 바꿨는지" : "의견이나 조치에 남길 답장"} onChange={(e) => setBody(e.target.value)} /></label>
-      <div className="btns wide"><button className="main" disabled={busy || !body.trim()}>{edit ? "고친 글 저장" : "올리기"}</button>{edit && <button type="button" onClick={() => { setEdit(null); setBody(""); }}>취소</button>}</div></form></section>;
+    {list.length ? <ul className="revs">{list.map((p) => <li key={p.id}><p><em className={`tag ${p.kind === "action" ? "mint" : "lilac"}`}>{POST[p.kind]}</em><b>{nameOf(a, p.author)}</b> <small className="off">{fmtTime(p.created_at)}{p.edited_at && ` · 수정됨 ${fmtTime(p.edited_at)}`}</small>{p.author === a.me.id && (may || p.kind === "reply") && <span><button onClick={() => { setEdit(p.id); setKind(p.kind); setBody(p.body); }}>고치기</button><button onClick={() => { if (confirm("이 글을 지울까요?")) void a.quick(() => dropVoc(p.id), "지웠어요.").then((ok) => { if (ok) onChanged(); }); }}>지우기</button></span>}</p><p className="pre">{p.body}</p></li>)}</ul> : <p className="empty">아직 글이 없어요.</p>}
+    <form className="form" onSubmit={(e) => { e.preventDefault(); if (edit || !order.ask(body, save)) void save(); }}>{may && <div className="chips wide" role="group" aria-label="글 종류">{(["voice", "action", "reply"] as const).map((k) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{POST[k]}</button>)}</div>}
+      <label className="wide">{kind === "voice" ? "의견" : kind === "action" ? "조치한 일" : "답장"}<textarea ref={box} rows={3} required maxLength={4000} value={body} placeholder={kind === "voice" ? "리뷰를 보고 든 생각이나 부탁" : kind === "action" ? "무엇을 어떻게 바꿨는지" : "의견이나 조치에 남길 답장"} onChange={(e) => setBody(e.target.value)} /></label>
+      {!edit && order.tip(body, setBody, box)}
+      <div className="btns wide"><button className="main" disabled={busy || !body.trim()}>{edit ? "고친 글 저장" : "올리기"}</button>{edit && <button type="button" onClick={() => { setEdit(null); setBody(""); }}>취소</button>}</div></form>{order.sheet}</section>;
 }
 
 /** 지금 쓰는 예약현황 파일이나 리뷰 글을 그대로 넣는다. 매장과 날짜는 알아서 찾는다 */

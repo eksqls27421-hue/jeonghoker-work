@@ -8,6 +8,8 @@ import { Blurry, lack, MIN_SHOTS, Shoot } from "./Shoot";
 
 /** menu는 같은 메뉴로 묶는 번호, 이름은 caption에 함께 적는다 */
 export type Pending = { slot: Slot; file: File; url: string; caption: string; menu?: number };
+/** 촬영 가이드에서 들고 오는 사진, 저장된 뒤 할 일 */
+export type Start = { files?: File[]; menu?: string; then?: () => void };
 export const MAX_PHOTOS = 100;
 const images = (l: File[]) => l.filter((f) => f.type.startsWith("image/"));
 
@@ -38,7 +40,7 @@ export function shortOf(all: Pending[]) {
 type PendingProps = { slot: Slot; name: string; all: Pending[]; /** 양식에 적은 메뉴 이름 */ names?: string[]; onChange: (f: (l: Pending[]) => Pending[]) => void };
 /** 요청을 보내기 전에 고른 사진. 요청이 저장된 뒤에 올린다 */
 export function PendingPhotos({ slot, name, all, names = [], onChange }: PendingProps) {
-  const food = slot === "food", room = MAX_PHOTOS - all.length, [menus, setMenus] = useState([{ id: 1, name: "" }]), next = useRef(2), list = all.filter((p) => p.slot === slot);
+  const food = slot === "food", room = MAX_PHOTOS - all.length, [menus, setMenus] = useState([{ id: 1, name: all.find((p) => p.menu === 1)?.caption ?? "" }]), next = useRef(2), list = all.filter((p) => p.slot === slot);
   const add = (menu?: number, caption = "") => (l: File[]) => onChange((x) => [...x, ...images(l).slice(0, MAX_PHOTOS - x.length).map((file) => ({ slot, file, url: URL.createObjectURL(file), caption, menu }))]);
   const thumb = (p: Pending) => <span key={p.url} className="file"><img className="thumb" src={p.url} alt="" />{!food && <input aria-label="참고할 부분" placeholder="참고할 부분" maxLength={200} value={p.caption} onChange={(e) => onChange((l) => l.map((x) => (x.url === p.url ? { ...x, caption: e.target.value } : x)))} />}<button type="button" onClick={() => { URL.revokeObjectURL(p.url); onChange((l) => l.filter((x) => x.url !== p.url)); }}>빼기</button></span>;
   if (!food) return <div className="wide"><p className="flabel">{name}{list.length > 0 && ` ${list.length}장`}</p>{list.length > 0 && <div className="files">{list.map(thumb)}</div>}<Picker room={room} food={false} label="사진 고르기" onAdd={add()} /></div>;

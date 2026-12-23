@@ -7,7 +7,9 @@ import { PlanRow } from "./Calendar";
 import { ShopToday } from "./ShopToday";
 import { BossTiles, StoreTodos } from "./Boss";
 import { InstallCard } from "./Install";
+import { ApprovalPanel, waitingApprovals } from "../approve";
 import { byFirst, First } from "../marks";
+import { OrderButton } from "../order";
 import { Page, TaskList } from "../ui";
 
 type Tile = { id: string; name: string; tone: string; items: Task[]; hint: string; empty: string; /** 있으면 목록 대신 그 화면으로 간다 */ go?: string; n?: number; /** 달력에서 온 일정 */ plan?: Item[] };
@@ -35,18 +37,25 @@ export function Home() {
   else tiles = [
     T("new", "새 요청", "rose", fresh, "새 요청이 없어요"), T("due", r.see_all ? "오늘까지 끝낼 일" : "내가 오늘 끝낼 일", "lemon", dueMine, "밀린 일이 없어요"), T("check", "확인할 시안", "lilac", check, "확인할 시안이 없어요"), visitToday, ...report, ...backTile, chat];
   const meets = plan.filter((x) => x.type === "event" && x.day === now); if (meets.length) tiles.unshift(P("meet", "오늘 일정", "lilac", meets, ""));
+  // @·#으로 주고받은 일
+  const shop = new Set(a.memberStores.filter((m) => m.member_id === a.me.id).map((m) => m.store_id)), orders = go.filter((t) => t.ordered), taken = orders.filter((t) => t.created_by !== a.me.id && (t.assignee ? t.assignee === a.me.id : r.side === "store" && shop.has(t.store_id!))), sent = orders.filter((t) => t.created_by === a.me.id);
+  if (sent.length) tiles.unshift(T("sent", "보낸 지시·요청", "sky", sent, ""));
+  if (taken.length) tiles.unshift(T("taken", "받은 지시·요청", "rose", taken, ""));
+  const waits = waitingApprovals(a), sentBack = a.approvals.filter((x) => x.status === 2 && x.kind !== "report").flatMap((x) => a.tasks.filter((t) => t.id === x.ref && (x.asked_by === a.me.id || t.assignee === a.me.id))), badReport = a.approvals.filter((x) => x.status === 2 && x.kind === "report" && x.asked_by === a.me.id);
+  if (sentBack.length) tiles.unshift(T("sentback", "대표님이 반려한 일", "rose", [...new Set(sentBack)], ""));
+  if (badReport.length) tiles.unshift(G("badreport", "대표님이 반려한 보고", "rose", badReport.length, badReport[0].reason || badReport[0].title, `reports/${badReport[0].ref}`));
   const news = go.filter((t) => a.changes.includes(t.id));
   if (news.length) tiles.unshift(T("change", "새 메뉴 변경·특이사항", "rose", news, ""));
   if (a.signups.length) tiles.unshift(G("join", "가입 신청", "peach", a.signups.length, a.signups.map((s) => s.name).join(", "), "people"));
   const [sel, setSel] = useState<string | null>(null), cur = tiles.find((t) => t.id === sel);
   return (
-    <Page title={`${a.me.name}님, 안녕하세요`} action={r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}>
+    <Page title={`${a.me.name}님, 안녕하세요`} action={<div className="btns">{r.side === "hq" && <OrderButton />}{r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}</div>}>
       <First />
       {r.side === "store" && <ShopToday />}
       <InstallCard />
       <Alerts />
-      {r.see_all && <><BossTiles open={sel === "ok"} onApprove={() => setSel(sel === "ok" ? null : "ok")} approve={{ n: money(0).length, hint: money(0).length ? sum(money(0)) : "승인할 비용이 없어요" }} />
-        {sel === "ok" && <section className="panel"><h2>승인할 비용</h2><TaskList items={money(0)} empty="승인할 비용이 없어요." /></section>}</>}
+      {r.see_all && <><BossTiles open={sel === "ok"} onApprove={() => setSel(sel === "ok" ? null : "ok")} approve={{ n: waits.length, hint: waits[0]?.title ?? "기다리는 승인이 없어요" }} />
+        {sel === "ok" && <ApprovalPanel />}</>}
       {r.see_all && <><StoreTodos items={a.tasks} />
         <div className="chips" role="group" aria-label="그 밖의 소식">{tiles.filter((t) => t.id !== "report" && (t.n ?? t.items.length) > 0).map((t) => <button key={t.id} aria-pressed={sel === t.id} onClick={() => { if (t.go !== undefined) location.hash = `#/${t.go}`; else setSel(sel === t.id ? null : t.id); }}>{t.name} {t.n ?? t.items.length}</button>)}</div></>}
       {!r.see_all && <div className="tiles">{tiles.map((t) => (

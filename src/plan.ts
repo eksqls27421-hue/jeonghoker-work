@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { loadEvents, loadMenuDays, loadShoots, loadVisitDays, type DayVisit, type PlanEvent, type Task } from "./api";
+import { loadEvents, loadMyDays, loadMenuDays, loadShoots, loadVisitDays, type DayVisit, type MyNote, type PlanEvent, type Task } from "./api";
 import { dayIn } from "./boards";
 import { addDays, dayKey, hm, inCo, KIND, place, useApp, type App } from "./lib";
 
 export const EVENT: Record<PlanEvent["kind"], string> = { meeting: "미팅", conference: "회의", pnl: "손익 보고", etc: "그 밖" };
 /** 달력에 오르는 것 네 가지 */
-export const PLAN = { event: ["미팅·회의", "lilac"], visit: ["촬영·방문", "sky"], menu: ["신메뉴·메뉴 변경", "mint"], due: ["마감", "lemon"] } as const;
-export type Item = { key: string; type: keyof typeof PLAN; day: string; at: string; title: string; sub: string; kind?: string; task?: Task; event?: PlanEvent; go?: string; done?: boolean };
+export const PLAN = { event: ["미팅·회의", "lilac"], visit: ["촬영·방문", "sky"], menu: ["신메뉴·메뉴 변경", "mint"], due: ["마감", "lemon"], mine: ["내 할 일", "pink"] } as const;
+export type Item = { key: string; type: keyof typeof PLAN; day: string; at: string; title: string; sub: string; kind?: string; task?: Task; event?: PlanEvent; go?: string; done?: boolean; /** 어느 매장 일정인지. 매장이 없으면 co:회사 */ at_store?: string[] };
 
 const last = (d: string) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7), 0)).getUTCDate();
 /** 반복 일정이 그날 있는지 (서버의 event_on과 같은 규칙) */
@@ -22,25 +22,27 @@ const same = (v: DayVisit, s: { title: string; store_id: string | null; visit_at
   return (!!s.store_id && s.store_id === v.list.store_id && t <= 45 * 6e4) || (bare(v.name).length > 1 && bare(s.title).includes(bare(v.name)));
 };
 
-export function planItems(a: App, days: string[], got: { events: PlanEvent[]; visits: DayVisit[]; shoots: { id: number; title: string; kind: string; company_id: string; store_id: string | null; visit_at: string; status: number }[]; menus: { task_id: number; when: string | null }[] }): Item[] {
+export function planItems(a: App, days: string[], got: { events: PlanEvent[]; visits: DayVisit[]; shoots: { id: number; title: string; kind: string; company_id: string; store_id: string | null; visit_at: string; status: number }[]; menus: { task_id: number; when: string | null }[]; mine: MyNote[] }): Item[] {
+  const spot = (x: { store_id: string | null; company_id: string }) => [x.store_id ?? `co:${x.company_id}`];
   const has = new Set(days), out: Item[] = [], shoots = got.shoots.filter((s) => inCo(a, s.company_id) && !a.tasks.some((t) => t.id === s.id)), jobs = a.tasks.filter((t) => t.visit_at);
-  for (const e of got.events) for (const d of days) if (eventOn(e, d)) out.push({ key: `e${e.id}${d}`, type: "event", day: d, at: e.at?.slice(0, 5) ?? "", title: e.title, sub: EVENT[e.kind] + (e.repeat ? (e.repeat === "week" ? " · 매주" : " · 매달") : ""), event: e });
-  for (const t of jobs) out.push({ key: `v${t.id}`, type: "visit", day: dayKey(t.visit_at!), at: hm(t.visit_at!), title: t.title, sub: `${KIND[t.kind]} · ${place(a, t)}`, kind: t.kind, task: t, done: t.status === 3 });
-  for (const s of shoots) out.push({ key: `s${s.id}`, type: "visit", day: dayKey(s.visit_at), at: hm(s.visit_at), title: s.title, sub: `${KIND[s.kind]} · ${a.stores.find((x) => x.id === s.store_id)?.name ?? ""}`, kind: s.kind, done: s.status === 3 });
-  for (const v of got.visits) if (inCo(a, v.list.company_id) && ![...jobs, ...shoots].some((s) => same(v, s))) out.push({ key: `t${v.list_id}${v.key}`, type: "visit", day: dayKey(v.visit_at!), at: hm(v.visit_at!), title: v.name, sub: `${v.list.name} ${{ trial: "체험단", wanghong: "왕홍", mukstar: "먹스타" }[v.list.kind]}${v.people ? ` · ${v.people}` : ""}${v.state === "noshow" ? " · 노쇼" : ""}`, kind: v.list.kind === "mukstar" ? "influencer" : "trial", go: "calendar/trials", done: v.state !== "wait" });
-  for (const m of got.menus) { const t = a.tasks.find((x) => x.id === m.task_id), d = m.when && dayIn(m.when); if (t && d) out.push({ key: `m${t.id}`, type: "menu", day: d, at: "", title: t.title, sub: `${place(a, t)} · 적용 ${m.when}`, task: t }); }
-  for (const t of a.tasks) if (t.due && t.status < 3) out.push({ key: `d${t.id}`, type: "due", day: t.due, at: "", title: t.title, sub: place(a, t), kind: t.kind, task: t });
-  const order = { event: 0, visit: 1, menu: 2, due: 3 };
+  for (const e of got.events) for (const d of days) if (eventOn(e, d)) out.push({ key: `e${e.id}${d}`, type: "event", day: d, at: e.at?.slice(0, 5) ?? "", title: e.title, sub: EVENT[e.kind] + (e.repeat ? (e.repeat === "week" ? " · 매주" : " · 매달") : ""), event: e, at_store: [...e.stores, ...e.companies.map((c) => `co:${c}`)] });
+  for (const t of jobs) out.push({ key: `v${t.id}`, type: "visit", day: dayKey(t.visit_at!), at: hm(t.visit_at!), title: t.title, sub: `${KIND[t.kind]} · ${place(a, t)}`, kind: t.kind, task: t, done: t.status === 3, at_store: spot(t) });
+  for (const s of shoots) out.push({ key: `s${s.id}`, type: "visit", day: dayKey(s.visit_at), at: hm(s.visit_at), title: s.title, sub: `${KIND[s.kind]} · ${a.stores.find((x) => x.id === s.store_id)?.name ?? ""}`, kind: s.kind, done: s.status === 3, at_store: spot(s) });
+  for (const v of got.visits) if (inCo(a, v.list.company_id) && ![...jobs, ...shoots].some((s) => same(v, s))) out.push({ key: `t${v.list_id}${v.key}`, type: "visit", day: dayKey(v.visit_at!), at: hm(v.visit_at!), title: v.name, sub: `${v.list.name} ${{ trial: "체험단", wanghong: "왕홍", mukstar: "먹스타" }[v.list.kind]}${v.people ? ` · ${v.people}` : ""}${v.state === "noshow" ? " · 노쇼" : ""}`, kind: v.list.kind === "mukstar" ? "influencer" : "trial", go: "calendar/trials", done: v.state !== "wait", at_store: spot(v.list) });
+  for (const m of got.menus) { const t = a.tasks.find((x) => x.id === m.task_id), d = m.when && dayIn(m.when); if (t && d) out.push({ key: `m${t.id}`, type: "menu", day: d, at: "", title: t.title, sub: `${place(a, t)} · 적용 ${m.when}`, task: t, at_store: spot(t) }); }
+  for (const t of a.tasks) if (t.due && t.status < 3) out.push({ key: `d${t.id}`, type: "due", day: t.due, at: "", title: t.title, sub: place(a, t), kind: t.kind, task: t, at_store: spot(t) });
+  for (const n of got.mine) if (n.due) out.push({ key: `n${n.id}`, type: "mine", day: n.due, at: n.at?.slice(0, 5) ?? "", title: n.body.split("\n")[0], sub: "나만 보여요", go: "mine", done: n.done });
+  const order = { event: 0, visit: 1, menu: 2, due: 3, mine: 4 };
   return out.filter((x) => has.has(x.day)).sort((x, y) => x.day.localeCompare(y.day) || (x.at || "99").localeCompare(y.at || "99") || order[x.type] - order[y.type]);
 }
 
 /** from부터 n일 동안의 일정. 한 가지를 못 읽어도 나머지는 보인다 */
 export function usePlan(from: string, n: number) {
-  const a = useApp(), [got, setGot] = useState<Parameters<typeof planItems>[2]>({ events: [], visits: [], shoots: [], menus: [] }), [bad, setBad] = useState(false), to = addDays(from, n - 1);
+  const a = useApp(), [got, setGot] = useState<Parameters<typeof planItems>[2]>({ events: [], visits: [], shoots: [], menus: [], mine: [] }), [bad, setBad] = useState(false), to = addDays(from, n - 1);
   const load = useCallback(async () => {
-    const r = await Promise.allSettled([loadEvents(from, to), a.role.see_paid ? [] : loadVisitDays(from, addDays(to, 1)), a.role.see_design ? loadShoots(from, to) : [], a.role.can_art ? loadMenuDays() : []]);
+    const r = await Promise.allSettled([loadEvents(from, to), a.role.see_paid ? [] : loadVisitDays(from, addDays(to, 1)), a.role.see_design ? loadShoots(from, to) : [], a.role.can_art ? loadMenuDays() : [], loadMyDays(from, to)]);
     setBad(r.some((x) => x.status === "rejected")); const v = <X,>(x: PromiseSettledResult<X[]>) => (x.status === "fulfilled" ? x.value : []);
-    setGot({ events: v(r[0]), visits: v(r[1]), shoots: v(r[2]), menus: v(r[3]) });
+    setGot({ events: v(r[0]), visits: v(r[1]), shoots: v(r[2]), menus: v(r[3]), mine: v(r[4]) });
   }, [from, to, a.role]);
   useEffect(() => { void load(); }, [load, a.tick.notes, a.tick.tasks]);
   return { items: planItems(a, Array.from({ length: n }, (_, i) => addDays(from, i)), got), bad, reload: load };

@@ -1,6 +1,7 @@
+import { ApprovalTag } from "./approve";
 import { useCallback, useEffect, useState } from "react";
 import { cheerItem, itemPeople, markItem, starItem, type Note, type Person, type Task } from "./api";
-import { fmtDay, fmtTime, byDue, manages, nameOf, PART, roleOf, today, useApp, type App } from "./lib";
+import { fmtDay, fmtTime, byDue, manages, nameOf, orderWord, PART, roleOf, today, useApp, type App } from "./lib";
 import { Fold, TaskRow } from "./ui";
 
 export const EMOJI = ["👍", "❤️", "😆", "😮", "😢", "✅"];
@@ -14,7 +15,7 @@ export const byFirst = (a: App) => (x: Task, y: Task) => taskRank(a, y) - taskRa
 export const noteRank = (n?: Note) => (n?.star ? 2 : 0) + (n?.fresh ? 1 : 0);
 
 /** 목록 한 줄에 붙는 표시 */
-export const TaskTags = ({ t }: { t: Task }) => { const a = useApp(); return t.status === 3 ? null : <>{t.priority === 2 ? <em className="tag hot">긴급</em> : starred(a, t) && <em className="tag hot">중요</em>}{t.unread > 0 ? <em className="count" aria-label={`새 대화 ${t.unread}개`}>{t.unread}</em> : news(a, t) && <em className="tag new">새 글</em>}</>; };
+export const TaskTags = ({ t }: { t: Task }) => { const a = useApp(); return t.status === 3 ? null : <><ApprovalTag t={t} />{t.ordered && <em className="tag lilac">{orderWord(a, t)}</em>}{t.priority === 2 ? <em className="tag hot">긴급</em> : starred(a, t) && <em className="tag hot">중요</em>}{t.unread > 0 ? <em className="count" aria-label={`새 대화 ${t.unread}개`}>{t.unread}</em> : news(a, t) && <em className="tag new">새 글</em>}</>; };
 export const NoteTags = ({ n }: { n?: Note }) => <>{n?.star && <em className="tag hot">중요</em>}{n?.fresh && <em className="tag new">새 글</em>}</>;
 export const Seen = ({ n }: { n?: Note }) => (n && (n.seen > 0 || n.emojis.length > 0) ? <> · {n.seen > 0 && `확인 ${n.seen}`} {[...new Set(n.emojis)].join("")}</> : null);
 

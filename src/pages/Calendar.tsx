@@ -2,13 +2,13 @@ import { useState, type FormEvent } from "react";
 import { dropEvent, saveEvent, type PlanEvent } from "../api";
 import { addDays, fmtDay, inCo, myCompanies, nameOf, today, useApp, weekday } from "../lib";
 import { EVENT, PLAN, usePlan, type Item } from "../plan";
-import { Fold, Page, Sheet } from "../ui";
+import { Fold, Page, Sheet, StorePick } from "../ui";
 import { Trials } from "./Trials";
 
 const VIEW = "work-app-calendar", savedView = () => { try { return localStorage.getItem(VIEW) === "week" ? "week" : "month"; } catch { return "month"; } };
 
 export function PlanRow({ x, onEvent, withDay }: { x: Item; onEvent?: (e: PlanEvent) => void; withDay?: boolean }) {
-  const a = useApp(), go = x.task ? () => a.open(x.task!.id) : x.event ? () => (onEvent ? onEvent(x.event!) : (location.hash = `#/calendar/${x.day}`)) : x.go && !a.role.see_design ? () => { location.hash = `#/${x.go}`; } : undefined;
+  const a = useApp(), go = x.task ? () => a.open(x.task!.id) : x.event ? () => (onEvent ? onEvent(x.event!) : (location.hash = `#/calendar/${x.day}`)) : x.go && (x.type === "mine" || !a.role.see_design) ? () => { location.hash = `#/${x.go}`; } : undefined;
   const body = <><span className={`dot p-${x.type}`} aria-hidden="true" /><span className="rowt"><b>{x.title}</b><small>{[withDay && fmtDay(x.day), x.at, x.sub].filter(Boolean).join(" · ")}</small></span><em className={`tag ${PLAN[x.type][1]}`}>{x.done ? "끝남" : x.type === "event" ? EVENT[x.event!.kind] : PLAN[x.type][0]}</em></>;
   return go ? <button className="row" onClick={go}>{body}</button> : <p className="row still">{body}</p>;
 }
@@ -17,13 +17,14 @@ export function Calendar({ arg }: { arg?: string }) {
   const a = useApp(), now = today(), trials = arg === "trials", linked = arg?.match(/^\d{4}-\d\d-\d\d$/)?.[0], [view, setView] = useState<"month" | "week">(savedView), [sel, setSel] = useState(linked ?? now), [type, setType] = useState<Item["type"] | "">(""), [form, setForm] = useState<Partial<PlanEvent> | null>(null), [show, setShow] = useState<PlanEvent | null>(null);
   const [seen, setSeen] = useState(linked); if (linked !== seen) { setSeen(linked); if (linked) setSel(linked); }
   const monday = (d: string) => addDays(d, -((weekday(d) + 6) % 7)), sunday = (d: string) => addDays(d, -weekday(d)), first = sel.slice(0, 8) + "01", month = view === "month", from = month ? sunday(first) : monday(sel), n = month ? 42 : 7;
-  const { items, bad, reload } = usePlan(from, n), list = items.filter((x) => !type || x.type === type), on = (d: string) => list.filter((x) => x.day === d), days = Array.from({ length: n }, (_, i) => addDays(from, i)).filter((d, i, l) => !month || i < 35 || l[35].slice(0, 7) === sel.slice(0, 7));
+  const { items, bad, reload } = usePlan(from, n), [spot, setSpot] = useState(""), near = items.filter((x) => x.at_store?.includes(spot) || !spot), list = near.filter((x) => !type || x.type === type), on = (d: string) => list.filter((x) => x.day === d), days = Array.from({ length: n }, (_, i) => addDays(from, i)).filter((d, i, l) => !month || i < 35 || l[35].slice(0, 7) === sel.slice(0, 7));
   const step = (k: number) => { if (!month) return setSel(addDays(sel, k * 7)); const d = new Date(first + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + k); const to = d.toISOString().slice(0, 10); setSel(to.slice(0, 7) === now.slice(0, 7) ? now : to); }, pick = (v: "month" | "week") => { setView(v); try { localStorage.setItem(VIEW, v); } catch { /* 저장이 막혀도 이번에는 바뀐다 */ } if (trials) location.hash = "#/calendar"; };
   const kinds = (Object.keys(PLAN) as Item["type"][]).filter((k) => k !== "menu" || a.role.can_art);
-  return <Page title="일정" action={trials ? undefined : <button className="main" onClick={() => setForm({ day: sel })}>일정 추가</button>}>
+  return <Page title="일정" action={trials ? undefined : <button className="main" onClick={() => setForm({ day: sel, ...(spot && !spot.startsWith("co:") && { stores: [spot] }) })}>일정 추가</button>}>
     <div className="chips" role="group" aria-label="보기"><button aria-pressed={!trials && month} onClick={() => pick("month")}>달력</button><button aria-pressed={!trials && !month} onClick={() => pick("week")}>주간 일정</button>{!a.role.see_paid && !a.role.see_design && <button aria-pressed={trials} onClick={() => { location.hash = "#/calendar/trials"; }}>먹스타·체험단 현황</button>}</div>
     {trials ? <Trials /> : <>
       <div className="calhead"><button aria-label={month ? "지난달" : "지난주"} onClick={() => step(-1)}>이전</button><h2>{month ? `${sel.slice(0, 4)}년 ${+sel.slice(5, 7)}월` : `${fmtDay(days[0])} ~ ${fmtDay(days[6])}`}</h2><button aria-label={month ? "다음 달" : "다음 주"} onClick={() => step(1)}>다음</button><button onClick={() => setSel(now)}>오늘</button></div>
+      <StorePick value={spot} onChange={setSpot} count={(v) => items.filter((x) => !v || x.at_store?.includes(v)).length} />
       <div className="chips" role="group" aria-label="일정 종류"><button aria-pressed={!type} onClick={() => setType("")}>모두</button>{kinds.map((k) => <button key={k} aria-pressed={type === k} onClick={() => setType(k)}><i className={`dot p-${k}`} aria-hidden="true" /> {PLAN[k][0]}</button>)}</div>
       {bad && <p className="alert" role="alert">일정 일부를 불러오지 못했어요. <button onClick={() => void reload()}>다시 시도</button></p>}
       {month ? <div className="month">{["일", "월", "화", "수", "목", "금", "토"].map((d) => <span key={d} className="wd" aria-hidden="true">{d}</span>)}

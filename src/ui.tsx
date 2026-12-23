@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { downloadUrl, imageUrl, removeFile, say, uploadFile, type Attached, type Task } from "./api";
 import { byFirst, noteOf, Seen, TaskTags } from "./marks";
-import { fmtDay, isLate, KIND, nameOf, place, STATUS, useApp } from "./lib";
+import { askedOf, fmtDay, isLate, KIND, myCompanies, place, stampOf, STATUS, useApp } from "./lib";
 
 /** 업무 한 줄 요약. 누르면 전체가 열린다 */
 export function TaskRow({ t, note }: { t: Task; note?: ReactNode }) {
@@ -9,11 +9,13 @@ export function TaskRow({ t, note }: { t: Task; note?: ReactNode }) {
   return (
     <button className="row" onClick={() => a.open(t.id)}>
       <span className={`dot s${t.status}`} aria-label={STATUS[t.status]} />
-      <span className="rowt"><b>{t.title}</b><small>{note ?? <>{place(a, t)} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span> · {nameOf(a, t.assignee)}</>}<Seen n={noteOf(a, "task", t.id)} /></small></span>
+      <span className="rowt"><b>{t.title}</b><small>{note ?? <>{place(a, t)} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span></>}<Seen n={noteOf(a, "task", t.id)} /><span className="when">{stampOf(t.created_at, t.edited_at)}</span></small><Asked t={t} /></span>
       <TaskTags t={t} />
     </button>
   );
 }
+/** 누가 누구에게 요청했는지, 지시·요청이면 최근 진행 상황까지 */
+export const Asked = ({ t }: { t: Task }) => { const a = useApp(); return <><small className="asked">{askedOf(a, t)}</small>{t.step && <small className="asked">진행: {t.step}</small>}</>; };
 export const TaskList = ({ items, empty }: { items: Task[]; empty: string }) => { const a = useApp(); return items.length ? <div className="list">{[...items].sort(byFirst(a)).map((t) => <TaskRow key={t.id} t={t} />)}</div> : <p className="empty">{empty}</p>; };
 export const Tag = ({ t }: { t: Task }) => <em className="tag">{KIND[t.kind]}</em>;
 
@@ -40,7 +42,8 @@ export function Picture({ path, alt, big, bucket }: { path: string | null; alt: 
   if (bad) return <div className="pic none">이미지를 불러오지 못했어요</div>;
   return big && url ? <a className="pic big" href={url} target="_blank" rel="noreferrer"><img src={url} alt={alt} /></a> : <div className="pic">{url && <img src={url} alt={alt} loading="lazy" />}</div>;
 }
-export const Page = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => <><header className="head"><h1>{title}</h1>{action}</header>{children}</>;
+export const Page = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => <><header className="head"><h1>{title}</h1><a className="gear" href="#/settings" aria-label="설정"><Gear /></a>{action}</header>{children}</>;
+export const Gear = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M10.3 3h3.4l.5 2.5 1.8 1 2.4-.8 1.7 2.9-1.9 1.7v2.1l1.9 1.7-1.7 2.9-2.4-.8-1.8 1-.5 2.5h-3.4l-.5-2.5-1.8-1-2.4.8-1.7-2.9 1.9-1.7v-2.1L3.9 8.6l1.7-2.9 2.4.8 1.8-1z" /></svg>;
 
 /** 붙은 사진과 파일. 사진은 작게, 누르면 크게 */
 export function Files({ list, onRemove }: { list: Attached[]; onRemove?: (f: Attached) => void }) {
@@ -49,9 +52,18 @@ export function Files({ list, onRemove }: { list: Attached[]; onRemove?: (f: Att
     {f.img ? <Picture path={f.path} bucket="files" alt={f.name} big /> : <FileLink f={f} />}
     {onRemove && <button type="button" aria-label={`${f.name} 빼기`} onClick={() => onRemove(f)}>빼기</button>}</span>)}</div>;
 }
+const kindOf = (n: string) => ({ pdf: "PDF", xlsx: "엑셀", xls: "엑셀", csv: "엑셀", docx: "워드", hwp: "한글", hwpx: "한글", pptx: "PPT" })[/\.(\w+)$/.exec(n)?.[1].toLowerCase() ?? ""];
+const linkName = (u: string) => (/docs\.google\.com\/spreadsheets/.test(u) ? "구글 시트" : /docs\.google\.com\/document/.test(u) ? "구글 문서" : /docs\.google\.com\/presentation/.test(u) ? "구글 슬라이드" : /drive\.google\.com/.test(u) ? "구글 드라이브" : /notion\.(so|site)/.test(u) ? "노션" : /instagram\.com/.test(u) ? "인스타그램" : /(youtube\.com|youtu\.be)/.test(u) ? "유튜브" : "링크");
+/** 붙인 링크. 누르면 새 창에서 열린다 */
+export const LinkList = ({ list, onRemove }: { list: string[]; onRemove?: (u: string) => void }) => (list.length ? <div className="links">{list.map((u) => <span key={u}><a href={u} target="_blank" rel="noreferrer"><em className="tag">{linkName(u)}</em><b className="one">{u.replace(/^https?:\/\/(www\.)?/, "")}</b><small>열기</small></a>{onRemove && <button type="button" aria-label="링크 빼기" onClick={() => onRemove(u)}>빼기</button>}</span>)}</div> : null);
+export function AddLink({ list, onChange }: { list: string[]; onChange: (l: string[]) => void }) {
+  const [v, set] = useState(""), [bad, setBad] = useState(false);
+  const add = () => { const l = (v.match(/(https?:\/\/|www\.)[^\s<>"]+/g) ?? []).map((x) => (x.startsWith("www.") ? "https://" + x : x)); if (!l.length) return setBad(true); onChange([...new Set([...list, ...l])].slice(0, 20)); set(""); setBad(false); };
+  return <div className="wide"><LinkList list={list} onRemove={(u) => onChange(list.filter((x) => x !== u))} /><div className="linkadd"><input aria-label="링크" inputMode="url" maxLength={2000} placeholder="구글 시트나 웹 주소 붙여넣기" value={v} onChange={(e) => set(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }} /><button type="button" disabled={!v.trim()} onClick={add}>링크 붙이기</button></div>{bad && <p className="late" role="alert">https://로 시작하는 주소를 붙여넣어 주세요.</p>}</div>;
+}
 export function FileLink({ f }: { f: Attached }) {
   const [bad, setBad] = useState("");
-  return <button type="button" className="filelink" onClick={() => downloadUrl(f).then((u) => { location.href = u; }, (e) => setBad(say(e)))}>{bad || <>{f.name}<small>내려받기</small></>}</button>;
+  return <button type="button" className="filelink" onClick={() => downloadUrl(f).then((u) => { location.href = u; }, (e) => setBad(say(e)))}>{bad || <>{kindOf(f.name) && <em className="tag">{kindOf(f.name)}</em>}{f.name}<small>내려받기</small></>}</button>;
 }
 /** 컴퓨터에서 끌어온 파일을 받는 칸. over가 참이면 안내를 띄운다 */
 export function useDrop(onFiles: (l: File[]) => void, on = true) {
@@ -64,16 +76,17 @@ export function useDrop(onFiles: (l: File[]) => void, on = true) {
   } };
 }
 /** 고르면 바로 올리고 목록에 더한다. 빼면 올린 파일도 지운다 */
-export function Attach({ dir, uid, list, onChange, label = "사진·파일 붙이기" }: { dir: string; uid: string; list: Attached[]; onChange: (l: Attached[]) => void; label?: string }) {
+export function Attach({ dir, uid, list, onChange, onDone, label = "사진·파일 붙이기" }: { dir: string; uid: string; list: Attached[]; onChange: (l: Attached[]) => void; /** 올리기나 빼기가 끝났을 때 한 번 */ onDone?: (l: Attached[]) => void; label?: string }) {
   const ref = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const add = async (picked: File[]) => {
-    setBusy(true); setErr("");
+    setBusy(true); setErr(picked.length > 10 - list.length ? "파일은 10개까지 붙일 수 있어요. 앞의 것만 올렸어요." : "");
     const out = [...list];
     try { for (const f of picked.slice(0, 10 - list.length)) { out.push(await uploadFile(dir, uid, f)); onChange([...out]); } } catch (e) { setErr(say(e)); }
+    if (out.length > list.length) onDone?.(out);
     setBusy(false);
   };
   const { over, drop } = useDrop((l) => { if (!busy && dir) void add(l); }, list.length < 10);
-  return <div className={over ? "wide dropzone over" : "wide dropzone"} {...drop}><Files list={list} onRemove={(f) => { onChange(list.filter((x) => x !== f)); void removeFile(f.path); }} />
+  return <div className={over ? "wide dropzone over" : "wide dropzone"} {...drop}><Files list={list} onRemove={(f) => { const l = list.filter((x) => x !== f); onChange(l); onDone?.(l); void removeFile(f.path); }} />
     {list.length < 10 && <button type="button" disabled={busy || !dir} onClick={() => ref.current!.click()}>{busy ? "올리는 중" : label}</button>}{list.length < 10 && <span className="dragtip">여기로 끌어다 놓아도 돼요</span>}
     <input ref={ref} type="file" multiple hidden aria-label={label} onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ""; if (l.length) void add(l); }} />
     {err && <p className="late" role="alert">{err}</p>}</div>;
@@ -92,8 +105,15 @@ export function Password({ label, value, set, fresh }: { label: string; value: s
     <button type="button" aria-label={show ? "비밀번호 숨기기" : "비밀번호 보기"} onClick={() => setShow(!show)}>{show ? "숨기기" : "보기"}</button></div>;
 }
 /** 가운데에 뜨는 알림창. 첫 단추가 권하는 쪽이다 */
-export function Notice({ title, text, acts, pics = [] }: { title: string; text: string; pics?: string[]; acts: [string, () => void][] }) {
+/** 매장 고르기. 볼 매장이 하나뿐이면 보이지 않는다. 값은 매장 id 또는 co:회사 */
+export function StorePick({ value, onChange, count }: { value: string; onChange: (v: string) => void; count: (v: string) => number }) {
+  const a = useApp(), hq = a.role.side === "hq", cos = (hq ? myCompanies(a) : a.companies).filter((c) => !a.co || c.id === a.co), stores = a.stores.filter((s) => s.active && cos.some((c) => c.id === s.company_id));
+  if (stores.length + (hq ? cos.length : 0) < 2) return null;
+  return <select className="storepick" aria-label="매장 고르기" value={value} onChange={(e) => onChange(e.target.value)}><option value="">모든 매장 {count("")}</option>
+    {cos.map((c) => { const l = stores.filter((s) => s.company_id === c.id); return (hq || l.length > 0) && <optgroup key={c.id} label={c.name}>{l.map((s) => <option key={s.id} value={s.id}>{s.name} {count(s.id)}</option>)}{hq && <option value={`co:${c.id}`}>{c.id === "wefun" ? "위펀 업무" : `${c.name} 공통`} {count(`co:${c.id}`)}</option>}</optgroup>; })}</select>;
+}
+export function Notice({ title, text, acts, pics = [], children }: { title: string; text: string; pics?: string[]; children?: ReactNode; acts: [string, () => void][] }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className="notice" role="alertdialog" aria-label={title} onCancel={(e) => { e.preventDefault(); e.stopPropagation(); acts[0][1](); }}><div><h2>{title}</h2><p>{text}</p>{pics.length > 0 && <div className="strip">{pics.map((u) => <img key={u} src={u} alt="" />)}</div>}<div className="btns">{acts.map(([n, f], i) => <button type="button" key={n} className={i ? "" : "main"} onClick={f}>{n}</button>)}</div></div></dialog>;
+  return <dialog ref={ref} className="notice" role="alertdialog" aria-label={title} onCancel={(e) => { e.preventDefault(); e.stopPropagation(); acts[0][1](); }}><div><h2>{title}</h2><p>{text}</p>{pics.length > 0 && <div className="strip">{pics.map((u) => <img key={u} src={u} alt="" />)}</div>}{children}<div className="btns">{acts.map(([n, f], i) => <button type="button" key={n} className={i ? "" : "main"} onClick={f}>{n}</button>)}</div></div></dialog>;
 }

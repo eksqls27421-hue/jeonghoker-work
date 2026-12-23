@@ -1,5 +1,5 @@
 import type { Half, Sky, Store } from "./api";
-import { addDays, fmtDay, today } from "./lib";
+import { addDays, fmtDay, today, weekday } from "./lib";
 
 /** 예약 한 팀. n 이름, tel 연락처 뒷자리, q 요청 (30일 뒤 서버가 지운다) */
 export type Row = { t: string; p: number; n?: string; tel?: string; seat?: string; src?: "naver" | "catch" | "phone" | "etc"; q?: string; /** 손으로 더한 팀. 수집기가 새로 보내도 남는다 */ hand?: boolean };
@@ -22,6 +22,17 @@ export function dayIn(text: string): string | null {
   const m = text.match(/(\d{1,2})월\s*(\d{1,2})일/) ?? text.match(/(\d{1,2})\/(\d{1,2})/); if (!m) return null;
   const now = today(), y = +now.slice(0, 4), l = [y - 1, y, y + 1].map((x) => `${x}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`).filter((d) => !isNaN(+new Date(d + "T00:00:00Z")) && addDays(d, 0) === d);
   return l.sort((a, b) => Math.abs(+new Date(a) - +new Date(now)) - Math.abs(+new Date(b) - +new Date(now)))[0] ?? null;
+}
+
+/** 글에 적은 마감: "12/28까지", "내일", "다음 주 월요일", "금요일까지", "3일 뒤", "28일까지" */
+export function dueIn(text: string): string | null {
+  const now = today(), soon = text.match(/오늘|내일|모레/)?.[0], full = dayIn(text); if (full) return full;
+  if (soon) return addDays(now, { 오늘: 0, 내일: 1, 모레: 2 }[soon]!);
+  const w = text.match(/(이번\s*주|다음\s*주)?\s*([월화수목금토일])요일/); if (w) { const mon = addDays(now, -((weekday(now) + 6) % 7)), d = addDays(mon, "월화수목금토일".indexOf(w[2]) + (w[1]?.startsWith("다음") ? 7 : 0)); return d < now ? addDays(d, 7) : d; }
+  const n = text.match(/(\d{1,2})일\s*(뒤|후|안|이내|까지)/); if (!n) return null;
+  if (n[2] !== "까지") return addDays(now, +n[1]);
+  for (let i = 0; i < 62; i++) if (+addDays(now, i).slice(8) === +n[1]) return addDays(now, i);
+  return null;
 }
 
 // ── 예약 ─────────────────────────────────────────────

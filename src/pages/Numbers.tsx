@@ -78,7 +78,7 @@ export function Overview({ day, stores, n, onQuick }: { day: string; stores: Sto
   if (!rows) return <p className="empty">불러오는 중</p>;
   const { cut, book: bookAt } = pickers(rows, boards);
   // 오늘 매출은 밤에 올라온다: 아직 하나도 없으면 어제 것을 보여준다
-  const any = (d: string) => stores.some((s) => cut(s.id, d)?.total != null), prev = addDays(day, -1), sday = hq && day === now && !any(day) && any(prev) ? prev : day;
+  const any = (d: string) => stores.some((s) => cut(s.id, d)?.total != null), prev = addDays(day, -1), sday = day === now && !any(day) && any(prev) ? prev : day;
   const week = addDays(sday, -7), sales = stores.map((s) => ({ s, c: cut(s.id, sday), w: cut(s.id, week) })), both = sales.filter((x) => x.c?.total != null && !x.c.wip && x.w?.total != null), bnow = both.reduce((t, x) => t + x.c!.total!, 0), bwas = both.reduce((t, x) => t + x.w!.total!, 0), tot = (f: "card" | "cash" | "delivery" | "total") => sales.reduce((t, x) => t + (x.c?.[f] ?? 0), 0);
   const book = (s: string) => bookAt(s, day);
   const books = stores.map((s) => ({ s, k: book(s.id) })), bsum = (k: string) => books.reduce((t, x) => t + (x.k ? num(x.k.d[k === "sum" ? x.k.b.sum : k === "people" ? x.k.b.people : x.k.b.pre + k]) ?? 0 : 0), 0), via = VIA.filter(([k]) => bsum(k) > 0);

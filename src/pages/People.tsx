@@ -4,7 +4,8 @@ import { approve, db, invite, loadCards, reject, resetCode, setActive, updateMem
 import { fmtTime, telText, useApp } from "../lib";
 import { Fold, Page, Sheet } from "../ui";
 
-export function People() {
+export function People({ arg }: { arg?: string }) {
+  useEffect(() => { if (arg === "links") document.getElementById("links")?.scrollIntoView(); }, [arg]);
   const a = useApp(), [edit, setEdit] = useState<Member | "new" | null>(null), [code, setCode] = useState<{ name: string; code: string; reset?: boolean }>(), [ask, setAsk] = useState<Signup>(), [cards, setCards] = useState<Card[]>([]);
   useEffect(() => { let on = true; loadCards().then((c) => on && setCards(c), () => { /* 연락처 없이도 직원 목록은 보인다 */ }); return () => { on = false; }; }, [a.members]);
   const role = (m: Member) => a.roles.find((r) => r.id === m.role_id)!, storesOf = (id: string) => a.memberStores.filter((x) => x.member_id === id).map((x) => x.store_id), cosOf = (id: string) => a.memberCompanies.filter((x) => x.member_id === id).map((x) => x.company_id);
@@ -27,7 +28,7 @@ export function People() {
         const l = a.members.filter((m) => storesOf(m.id).includes(s.id)).sort((x, y) => role(x).rank - role(y).rank);
         return <Fold key={s.id} title={s.name} sum={l.length ? `${l.length}명` : "아직 없음"}>{l.length ? l.map(row) : <p className="empty">위의 ‘직원 초대’로 초대하거나, 가입 신청을 기다려 주세요.</p>}</Fold>;
       })}</section>
-      {a.me.is_admin && <><AddStore /><Links /></>}
+      {a.me.is_admin && <><AddStore /><div id="links"><Links /></div></>}
       {ask && <Form key={ask.user_id} m={null} ask={ask} onClose={() => setAsk(undefined)} onCode={() => {}} stores={ask.store_id ? [ask.store_id] : []} cos={ask.store_id ? [] : [ask.company_id]} />}
       {edit && <Form m={edit === "new" ? null : edit} onClose={() => setEdit(null)} onCode={(name, c) => { setEdit(null); setCode({ name, code: c }); }} stores={edit === "new" ? [] : storesOf(edit.id)} cos={edit === "new" ? [] : cosOf(edit.id)} />}
       {code && <CodeSheet {...code} onClose={() => setCode(undefined)} />}
