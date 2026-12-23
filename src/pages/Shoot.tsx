@@ -1,0 +1,83 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useDrop } from "../ui";
+
+/** 틀은 100×125(4:5) 같은 화면 비율 안에서 그린다. w, h는 화면 폭에 대한 %다 */
+type Guide = { id: string; name: string; tip: string; how: string; w: number; h: number; r: number; inner?: number; extra?: [number, number, number][] };
+const GUIDES: Guide[] = [
+  { id: "top", name: "둥근 접시", tip: "접시 가장자리를 원에 맞춰주세요", how: "접시 바로 위에서, 휴대폰을 바닥과 나란히", w: 82, h: 82, r: 50, inner: 0.66 },
+  { id: "bowl", name: "그릇 45도", tip: "그릇 윗부분을 타원에 맞춰주세요", how: "앉아서 보는 높이로 비스듬히", w: 84, h: 52, r: 50, inner: 0.72 },
+  { id: "tray", name: "네모 접시", tip: "접시 네 모서리를 틀에 맞춰주세요", how: "접시 바로 위에서, 틀과 나란히", w: 84, h: 60, r: 5 },
+  { id: "cup", name: "잔·병", tip: "잔이나 병을 세로 틀 안에 세워주세요", how: "잔과 같은 높이에서 정면으로", w: 42, h: 92, r: 9 },
+  { id: "table", name: "한 상", tip: "큰 메뉴는 가운데, 반찬은 둘레 원에 놓아주세요", how: "상 바로 위에서, 모두 들어오게", w: 48, h: 48, r: 50, extra: [[17, 17, 25], [83, 17, 25], [17, 83, 25], [83, 83, 25]] },
+];
+const RATIOS = [{ id: "4:5", v: 4 / 5 }, { id: "1:1", v: 1 }, { id: "9:16", v: 9 / 16 }, { id: "4:3", v: 4 / 3 }];
+export type Shot = { file: File; url: string };
+
+function Frame({ g, ratio }: { g: Guide; ratio: number }) {
+  // 좌표: 폭 100, 높이 100/ratio. 틀이 화면 밖으로 나가면 비율을 지켜 줄인다
+  const H = 100 / ratio, all = g.extra ? 100 : g.h, k = Math.min(1, (H * 0.92) / all), w = g.w * k, h = g.h * k, cx = 50, cy = H / 2, rx = g.r === 50 ? w / 2 : g.r * k, ry = g.r === 50 ? h / 2 : g.r * k;
+  const box = (s: number) => ({ x: cx - (w * s) / 2, y: cy - (h * s) / 2, width: w * s, height: h * s, rx: rx * s, ry: ry * s }), more = (g.extra ?? []).map(([x, y, d]) => ({ cx: cx + (x - 50) * k, cy: cy + (y - 50) * k, r: (d * k) / 2 }));
+  return <svg className="guide" viewBox={`0 0 100 ${H}`} aria-hidden="true"><defs><mask id="hole"><rect width="100" height={H} fill="#fff" /><rect {...box(1)} fill="#000" />{more.map((c, i) => <circle key={i} {...c} fill="#000" />)}</mask></defs>
+    <rect width="100" height={H} fill="#0b0d1a80" mask="url(#hole)" /><g fill="none" stroke="#fff" strokeWidth=".7"><rect {...box(1)} />{more.map((c, i) => <circle key={i} {...c} />)}<g strokeDasharray="2 2" strokeWidth=".4">{g.inner && <rect {...box(g.inner)} />}<path d={`M${cx - 4} ${cy}h8M${cx} ${cy - 4}v8`} strokeDasharray="none" /></g></g></svg>;
+}
+
+/** 카메라 위에 틀을 겹쳐 보여주고 그 비율대로 찍는다. 틀은 사진에 남지 않는다 */
+export function Shoot({ max = 30, done, onClose, onShots }: { max?: number; done: string; onClose: () => void; onShots: (l: Shot[]) => void }) {
+  const dlg = useRef<HTMLDialogElement>(null), video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream>(undefined), pick = useRef<HTMLInputElement>(null);
+  const [g, setG] = useState(GUIDES[0]), [ratio, setRatio] = useState(RATIOS[0]), [face, setFace] = useState<"environment" | "user">("environment"), [err, setErr] = useState(""), [ready, setReady] = useState(false), [shots, setShots] = useState<Shot[]>([]), [flash, setFlash] = useState(false);
+  const shotsRef = useRef(shots), handed = useRef(false); shotsRef.current = shots;
+  const stop = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = undefined; };
+  const start = useCallback(async (alive: () => boolean) => {
+    setErr(""); setReady(false); stop();
+    if (!navigator.mediaDevices?.getUserMedia) return setErr("이 브라우저에서는 카메라를 바로 켤 수 없어요. 아래 ‘사진 고르기’로 넣거나, 크롬이나 사파리에서 열어주세요.");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: face }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
+      if (!alive()) return s.getTracks().forEach((t) => t.stop());
+      stream.current = s; const v = video.current!; v.srcObject = s; await v.play().catch(() => {}); if (alive()) setReady(true);
+    } catch (e) {
+      const n = (e as Error).name;
+      if (alive()) setErr(n === "NotAllowedError" ? "카메라가 막혀 있어요. 휴대폰이나 브라우저 설정에서 이 어플의 카메라를 허용한 뒤 다시 켜주세요." : n === "NotFoundError" ? "카메라를 찾지 못했어요. 휴대폰에서 열거나 아래 ‘사진 고르기’로 넣어주세요." : "카메라를 켜지 못했어요. 다른 앱이 쓰고 있다면 닫고 다시 켜주세요.");
+    }
+  }, [face]);
+  const [again, bump] = useState(0);
+  useEffect(() => {
+    let on = true; void start(() => on);
+    // 다른 앱에 다녀오면 휴대폰이 카메라를 끄므로 다시 켠다
+    const back = () => { if (!document.hidden && stream.current && !stream.current.getVideoTracks().some((t) => t.readyState === "live" && !t.muted)) void start(() => on); };
+    document.addEventListener("visibilitychange", back);
+    return () => { on = false; document.removeEventListener("visibilitychange", back); stop(); };
+  }, [start, again]);
+  useEffect(() => { const d = dlg.current!; if (!d.open) d.showModal(); return () => { d.close(); if (!handed.current) shotsRef.current.forEach((s) => URL.revokeObjectURL(s.url)); }; }, []);
+  const add = (l: File[]) => setShots((x) => [...x, ...l.slice(0, max - x.length).map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  const snap = () => {
+    const v = video.current!, W = v.videoWidth, H = v.videoHeight; if (!W) return;
+    const w = Math.min(W, H * ratio.v), h = w / ratio.v, c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h);
+    c.getContext("2d")!.drawImage(v, (W - w) / 2, (H - h) / 2, w, h, 0, 0, c.width, c.height);
+    setFlash(true); setTimeout(() => setFlash(false), 140);
+    c.toBlob((b) => b && add([new File([b], `${g.name}-${Date.now()}.jpg`, { type: "image/jpeg" })]), "image/jpeg", 0.92);
+  };
+  const { drop } = useDrop((l) => add(l.filter((f) => f.type.startsWith("image/")))), full = shots.length >= max;
+  return <dialog ref={dlg} className="shoot" aria-label="촬영 가이드" onCancel={(e) => { if (e.target !== dlg.current) return; e.preventDefault(); onClose(); }} {...drop}>
+    <header><b>촬영 가이드</b><button type="button" onClick={() => setFace(face === "user" ? "environment" : "user")}>카메라 전환</button><button type="button" onClick={onClose}>닫기</button></header>
+    <div className="opts" role="group" aria-label="틀">{GUIDES.map((x) => <button type="button" key={x.id} aria-pressed={x === g} onClick={() => setG(x)}>{x.name}</button>)}</div>
+    <div className="stage"><div className="cam" style={{ aspectRatio: ratio.v, "--r": ratio.v } as React.CSSProperties}>
+      <video ref={video} playsInline muted autoPlay className={face === "user" ? "flip" : ""} />{!err && <><Frame g={g} ratio={ratio.v} /></>}{flash && <i className="flash" />}
+      {err && <div className="camerr" role="alert"><p>{err}</p><button type="button" onClick={() => bump(again + 1)}>카메라 다시 켜기</button></div>}</div></div>
+    <p className="tip" role="status"><b>{g.tip}</b><span>{g.how}</span></p>
+    <div className="opts" role="group" aria-label="사진 비율">{RATIOS.map((x) => <button type="button" key={x.id} aria-pressed={x === ratio} onClick={() => setRatio(x)}>{x.id}</button>)}</div>
+    {shots.length > 0 && <div className="strip">{shots.map((s, i) => <button type="button" key={s.url} aria-label={`${i + 1}번째 사진 빼기`} onClick={() => { URL.revokeObjectURL(s.url); setShots(shots.filter((x) => x !== s)); }}><img src={s.url} alt="" /><span>빼기</span></button>)}</div>}
+    <footer><button type="button" disabled={full} onClick={() => pick.current!.click()}>사진 고르기</button><button type="button" className="shutter" aria-label="찍기" disabled={!ready || full} onClick={snap} /><button type="button" className="main" disabled={!shots.length} onClick={() => { handed.current = true; onShots(shots); }}>{shots.length ? `${shots.length}장 ${done}` : done}</button></footer>
+    <input ref={pick} type="file" accept="image/*" multiple hidden aria-label="사진 고르기" onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ""; add(l); }} />
+  </dialog>;
+}
+
+/** 요청과 상관없이 찍어서 휴대폰에 저장하거나 다른 앱으로 보낼 때 */
+export function ShootButton() {
+  const [open, setOpen] = useState(false);
+  const out = async (l: Shot[]) => {
+    const files = l.map((s) => s.file); setOpen(false);
+    try { if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files })) { await navigator.share({ files }); return; } } catch (e) { if ((e as Error).name === "AbortError") return; }
+    for (const s of l) { const x = document.createElement("a"); x.href = s.url; x.download = s.file.name; x.click(); await new Promise((r) => setTimeout(r, 300)); }
+  };
+  return <><button type="button" onClick={() => setOpen(true)}>촬영 가이드</button>{open && <Shoot done="저장" onClose={() => setOpen(false)} onShots={(l) => void out(l)} />}</>;
+}

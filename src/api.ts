@@ -21,8 +21,11 @@ export type Task = {
 };
 export type Version = { id: number; no: number; path: string; uploaded_by: string; created_at: string };
 export type Message = { id: number; channel: Channel; author: string; body: string; created_at: string };
-export type Brief = { used_for: string; size: string; copy: string };
-export type Detail = { memo: string; brief: Brief | null; versions: Version[]; messages: Message[] };
+export type Brief = { used_for: string; size: string; copy: string; form: Record<string, string>; items: MenuItem[] };
+/** 메뉴 변경을 메뉴별로 나눠 적은 것. 사진은 설명(caption)에 적은 메뉴 이름으로 이어진다 */
+export type MenuItem = { name: string; price: number | null; desc: string };
+export type Photo = { id: number; slot: "food" | "ref"; path: string; caption: string; added_by: string; created_at: string };
+export type Detail = { memo: string; brief: Brief | null; versions: Version[]; photos: Photo[]; messages: Message[] };
 export type Base = {
   me: Member; role: Role; roles: Role[]; members: Member[]; companies: Company[]; stores: Store[];
   memberCompanies: { member_id: string; company_id: string }[]; memberStores: { member_id: string; store_id: string }[];
@@ -52,13 +55,15 @@ export async function loadBase(uid: string): Promise<Base | null> {
   return { me, role, roles: rs, members: list, companies: ok(companies), stores: ok(stores), memberCompanies: ok(mc), memberStores: ok(ms) } as Base;
 }
 export const loadTasks = async () => ok(await db.rpc("task_summaries")) as Task[];
+const toBrief = (b: (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null): Brief | null => { if (!b) return null; const { items = [], ...form } = b.form as Record<string, string> & { items?: MenuItem[] }; return { ...b, form: form as Record<string, string>, items }; };
 export async function loadDetail(id: number): Promise<Detail> {
-  const [n, b, v, m] = await Promise.all([
-    db.from("task_notes").select("memo").eq("task_id", id).maybeSingle(), db.from("design_briefs").select("used_for,size,copy").eq("task_id", id).maybeSingle(),
+  const [n, b, v, m, p] = await Promise.all([
+    db.from("task_notes").select("memo").eq("task_id", id).maybeSingle(), db.from("design_briefs").select("used_for,size,copy,form").eq("task_id", id).maybeSingle(),
     db.from("design_versions").select("id,no,path,uploaded_by,created_at").eq("task_id", id).order("no", { ascending: false }),
     db.from("messages").select("id,channel,author,body,created_at").eq("task_id", id).order("id"),
+    db.from("design_photos").select("id,slot,path,caption,added_by,created_at").eq("task_id", id).order("id"),
   ]);
-  return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: ok(b) as Brief | null, versions: ok(v) as Version[], messages: ok(m) as Message[] };
+  return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: toBrief(ok(b) as (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null), versions: ok(v) as Version[], photos: ok(p) as Photo[], messages: ok(m) as Message[] };
 }
 export async function markRead(id: number) { ok(await db.rpc("read_task", { p_task: id })); }
 export const saveTask = async (p: object) => ok(await db.rpc("save_task", { p })) as number;
@@ -84,6 +89,20 @@ export async function uploadDesign(task: number, file: File) {
   ok(await db.storage.from("designs").upload(path, blob, { contentType: "image/jpeg" }));
   ok(await db.from("design_versions").insert({ task_id: task, path }));
 }
+/** 아직 열어보지 않은 메뉴 변경·특이사항 업무 번호 (디자인과 마케터) */
+export const loadChanges = async () => ok(await db.rpc("unseen_changes")) as number[];
+export type Seen = { member_id: string; seen_at: string | null };
+export const loadSeen = async (p_task: number) => ok(await db.rpc("change_seen", { p_task })) as Seen[];
+export const saveForm = (task: number, form: Record<string, string>, items: MenuItem[]) => touch(db.from("design_briefs").update({ form: { ...form, ...(items.length && { items }) } }).eq("task_id", task).select("task_id"));
+/** 인쇄물에도 쓰므로 대화 사진보다 크게 남긴다 */
+export async function addPhoto(task: number, uid: string, file: File, slot: "food" | "ref", caption = "") {
+  const blob = await shrink(file, 2400, 0.88), path = `${task}/p-${uid}-${crypto.randomUUID()}.jpg`;
+  ok(await db.storage.from("designs").upload(path, blob, { contentType: "image/jpeg" }));
+  const r = await db.from("design_photos").insert({ task_id: task, path, slot, caption });
+  if (r.error) { await db.storage.from("designs").remove([path]); ok(r); }
+}
+export const captionPhoto = (id: number, caption: string) => touch(db.from("design_photos").update({ caption }).eq("id", id).select("id"));
+export async function removePhoto(id: number, path: string) { await db.storage.from("designs").remove([path]); await touch(db.from("design_photos").delete().eq("id", id).select("id")); }
 const urls = new Map<string, { url: string; till: number }>();
 export async function imageUrl(path: string, bucket = "designs") {
   const hit = urls.get(path);
@@ -270,7 +289,7 @@ export async function signOut() {
 }
 
 export type Topic = "tasks" | "rooms" | "reports" | "spend";
-const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"] };
+const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"] };
 export function watch(onChange: (t: Topic) => void, onBack: () => void) {
   const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
   for (const topic of Object.keys(TOPICS) as Topic[]) for (const table of TOPICS[topic])

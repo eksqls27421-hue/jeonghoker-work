@@ -1,0 +1,32 @@
+-- 디자인 요청 사진 검사 (signup.sql 다음에 같은 연결에서 실행)
+create function pg_temp.dt(shr boolean) returns bigint language sql as $$ select public.save_task(jsonb_build_object('store_id',pg_temp.sid('대목'),'kind','design','title','사진'||shr,'shared',shr,'brief','{"size":"A4"}'::jsonb)) $$;
+create function pg_temp.tid(shr boolean) returns bigint language sql security definer as $$ select id from public.tasks where title='사진'||shr $$;
+create function pg_temp.ph(shr boolean,who text default null) returns void language sql as $$ insert into public.design_photos(task_id,path,caption) values(pg_temp.tid(shr),pg_temp.tid(shr)||'/p-'||coalesce(pg_temp.uid(who),auth.uid())||'-'||gen_random_uuid()||'.jpg','된장찌개') $$;
+create function pg_temp.np() returns bigint language sql as $$ select count(*) from public.design_photos $$;
+select pg_temp.be('마1'); select pg_temp.dt(true),pg_temp.dt(false); select pg_temp.ph(true),pg_temp.ph(true),pg_temp.ph(false); insert into public.design_photos(task_id,path,slot) select pg_temp.tid(true),pg_temp.tid(true)||'/p-'||auth.uid()||'-r.jpg','ref'; delete from public.design_photos where slot='ref'; select pg_temp.is('마케터 사진 여러 장',pg_temp.np(),3::bigint);
+update public.design_briefs set form='{"menu":"된장찌개 9000"}' where task_id=pg_temp.tid(true); select pg_temp.is('양식 저장',(select form->>'menu' from public.design_briefs where task_id=pg_temp.tid(true)),'된장찌개 9000');
+select pg_temp.no('남의 이름으로 올리기 불가','select pg_temp.ph(true,''디'')'); select pg_temp.no('다른 업무 경로 불가','insert into public.design_photos(task_id,path) values(pg_temp.tid(true),pg_temp.tid(false)||''/p-''||auth.uid()||''-x.jpg'')');
+insert into storage.objects(bucket_id,name) values('designs',pg_temp.tid(true)||'/p-'||auth.uid()||'-a.jpg');
+select pg_temp.be('디'); select pg_temp.is('디자인도 사진 봄',pg_temp.np(),3::bigint); select pg_temp.no('디자인이 남의 사진 지우기 불가','delete from public.design_photos');
+select pg_temp.be('점장'); select pg_temp.is('점장은 공개 요청 사진만',pg_temp.np(),2::bigint); select pg_temp.ph(true); select pg_temp.no('점장이 비공개 요청에 올리기 불가','select pg_temp.ph(false)'); select pg_temp.no('점장이 남의 사진 지우기 불가','delete from public.design_photos where added_by<>auth.uid()');
+insert into storage.objects(bucket_id,name) values('designs',pg_temp.tid(true)||'/p-'||auth.uid()||'-b.jpg'); select pg_temp.no('점장이 시안 자리에 올리기 불가','insert into storage.objects(bucket_id,name) values(''designs'',pg_temp.tid(true)||''/x.jpg'')');
+select pg_temp.be('타점주'); select pg_temp.is('다른 매장 사진 안 보임',pg_temp.np(),0::bigint); select pg_temp.no('다른 매장 올리기 불가','select pg_temp.ph(true)');
+select pg_temp.be('경'); select pg_temp.is('경리 사진 안 보임',pg_temp.np(),0::bigint); select pg_temp.be('직원'); select pg_temp.is('직원 사진 안 보임',pg_temp.np(),0::bigint);
+select pg_temp.be('마1'); delete from public.design_photos where added_by=pg_temp.uid('점장'); select pg_temp.is('마케터는 요청 사진 정리',pg_temp.np(),3::bigint);
+select pg_temp.no('30장까지','select pg_temp.ph(true) from generate_series(1,29)');
+update public.tasks set status=3 where id=pg_temp.tid(true); select pg_temp.no('확정 뒤 사진 추가 불가','select pg_temp.ph(true)');
+reset role; set role anon; select pg_temp.no('로그인 없이 사진 불가','select * from public.design_photos'); reset role;
+-- 메뉴 변경은 담당 디자이너와 마케터가 모두 알게
+select pg_temp.be('점장'); select public.save_task(jsonb_build_object('store_id',pg_temp.sid('대목'),'kind','design','title','고명 변경','brief','{}'::jsonb));
+create function pg_temp.ct() returns bigint language sql security definer as $$ select id from public.tasks where title='고명 변경' $$;
+update public.design_briefs set form='{"type":"menu","change":"파 추가"}' where task_id=pg_temp.ct();
+create function pg_temp.un() returns bigint language sql as $$ select count(*) from public.unseen_changes() $$;
+select pg_temp.be('마1'); select pg_temp.is('마케터에게 새 메뉴 변경',pg_temp.un(),1::bigint); select public.read_task(pg_temp.ct()); select pg_temp.is('마케터가 보면 사라짐',pg_temp.un(),0::bigint);
+select pg_temp.be('디'); select pg_temp.is('디자인에게는 따로 남음',pg_temp.un(),1::bigint);
+select pg_temp.be('마2'); select pg_temp.is('다른 회사 마케터는 해당 없음',pg_temp.un()+(select count(*) from public.change_seen(pg_temp.ct())),0::bigint); select pg_temp.be('경'); select pg_temp.is('경리는 해당 없음',pg_temp.un()+(select count(*) from public.change_seen(pg_temp.ct())),0::bigint);
+select pg_temp.be('점장'); select pg_temp.is('점장이 누가 봤는지 확인',(select string_agg(m.name||(s.seen_at is not null),',' order by m.name) from public.change_seen(pg_temp.ct()) s join (select pg_temp.uid('마1') id,'마1' name union all select pg_temp.uid('디'),'디') m on m.id=s.member_id),'디false,마1true');
+reset role;
+insert into private.push_subs values('https://fcm.googleapis.com/x1',pg_temp.uid('마1'),'a','b'),('https://fcm.googleapis.com/x2',pg_temp.uid('디'),'a','b'),('https://fcm.googleapis.com/x3',pg_temp.uid('마2'),'a','b'),('https://fcm.googleapis.com/x4',pg_temp.uid('경'),'a','b');
+insert into private.outbox(id,kind,ref,by_member) values('00000000-0000-4000-8000-0000000000c1','change',pg_temp.ct(),pg_temp.uid('점장'));
+set role service_role; select pg_temp.is('메뉴 변경 알림은 담당 마케터와 디자인 모두',(select string_agg(x->>'endpoint',',' order by x->>'endpoint') from jsonb_array_elements(public.take_push('00000000-0000-4000-8000-0000000000c1')->'subs') x where x->>'endpoint' like '%/x_'),'https://fcm.googleapis.com/x1,https://fcm.googleapis.com/x2');
+select pg_temp.is('한 번만 꺼냄',public.take_push('00000000-0000-4000-8000-0000000000c1'),null::jsonb); reset role;

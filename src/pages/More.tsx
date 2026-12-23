@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ShootButton } from "./Shoot";
 import { setCost, type Task } from "../api";
 import { addDays, byDue, COST, dayKey, fmtDay, hm, place, STATUS, today, useApp, weekday, won, KIND } from "../lib";
 import { Fold, Page, Picture, TaskRow } from "../ui";
@@ -6,7 +7,7 @@ import { Fold, Page, Picture, TaskRow } from "../ui";
 export function Design() {
   const a = useApp(), l = a.tasks.filter((t) => t.kind === "design").sort((x, y) => Number(x.status === 3) - Number(y.status === 3) || byDue(x, y));
   return (
-    <Page title="디자인" action={a.role.can_create && <button className="main" onClick={() => a.create({ kind: "design" })}>디자인 요청</button>}>
+    <Page title="디자인" action={<div className="btns"><ShootButton />{a.role.can_create && <button className="main" onClick={() => a.create({ kind: "design" })}>디자인 요청</button>}</div>}>
       {l.length ? <div className="gal">{l.map((t) => <button key={t.id} onClick={() => a.open(t.id)}><Picture path={t.last_path} alt={`${t.title} 최신 시안`} /><span className="galt"><em className={`tag t${t.status}`}>{STATUS[t.status]}{t.versions > 0 && ` · ${t.versions}차`}</em><b>{t.title}</b><small>{place(a, t)} · {fmtDay(t.due)}</small></span></button>)}</div>
         : <p className="empty">아직 디자인 요청이 없어요.</p>}
     </Page>

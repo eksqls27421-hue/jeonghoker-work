@@ -1,0 +1,61 @@
+import type { Brief, MenuItem } from "./api";
+
+/** 요청 양식. 항목 이름과 순서는 회사에서 쓰는 원문 그대로다. used_for, size, copy는 업무 표의 칸에, 나머지는 form에 저장한다 */
+export type Field = { k: string; name: string; long?: boolean; pick?: string[]; hint?: string; optional?: boolean };
+export type Form = { id: string; name: string; fields: Field[]; photos: { slot: Slot; name: string; optional?: boolean }[] };
+export type Slot = "food" | "ref";
+export const FORMS: Form[] = [
+  { id: "menu", name: "메뉴 변경·특이사항", photos: [{ slot: "food", name: "변경 후 사진 (플레이팅 변경 시)" }], fields: [
+    { k: "sort", name: "구분", pick: ["메뉴 변경", "매장 특이사항"] }, { k: "when", name: "적용일(기간)", hint: "예: 1/5부터, 1/5~1/31" }, { k: "change", name: "변경 내용", long: true }] },
+  { id: "design", name: "디자인 요청", photos: [{ slot: "food", name: "음식 사진" }, { slot: "ref", name: "레퍼런스 이미지", optional: true }], fields: [
+    { k: "goal", name: "제작 목적" }, { k: "used_for", name: "사용 위치", hint: "예: 입간판, 메뉴판, 인스타그램" }, { k: "size", name: "디자인 사이즈", hint: "예: 600×1800mm" }, { k: "point", name: "가장 강조할 내용 1가지" },
+    { k: "copy", name: "필수 문구", long: true }, { k: "tell", name: "전달하고 싶은 내용", long: true }, { k: "mood", name: "원하는 분위기와 방향", long: true }, { k: "ref", name: "레퍼런스에서 참고할 부분", long: true, optional: true }] },
+  { id: "hire", name: "공고 요청", photos: [], fields: [
+    { k: "part", name: "모집 분야", pick: ["홀", "주방", "홀 / 주방"] }, { k: "rank", name: "직급" }, { k: "job", name: "담당 업무", long: true }, { k: "need", name: "지원 자격", long: true }, { k: "hours", name: "근무 시간" }, { k: "pay", name: "급여" }, { k: "contact", name: "입사 지원 담당자" }] },
+];
+export type Answers = Record<string, string>;
+const COLS = ["used_for", "size", "copy"] as const;
+export const formOf = (id?: string) => FORMS.find((f) => f.id === id) ?? FORMS[1];
+export const answersOf = (b: Brief | null | undefined): Answers => ({ ...b?.form, ...(b && { used_for: b.used_for, size: b.size, copy: b.copy }) });
+/** 저장할 모양으로 나눈다. 다른 양식의 답은 버린다 */
+export function split(id: string, v: Answers) {
+  const has = (k: string) => (formOf(id).fields.some((f) => f.k === k) ? (v[k] ?? "").trim() : "");
+  return { brief: Object.fromEntries(COLS.map((k) => [k, k === "copy" ? has(k) : has(k).slice(0, 200)])), form: { type: id, ...Object.fromEntries(formOf(id).fields.filter((f) => !COLS.includes(f.k as never) && has(f.k)).map((f) => [f.k, has(f.k)])) } as Answers };
+}
+/** 제목을 비워두면 양식에서 짧게 만든다 */
+export function titleOf(id: string, v: Answers) {
+  const one = (s?: string) => (s ?? "").trim().split("\n")[0].slice(0, 50);
+  if (id === "hire") return [one(v.part), one(v.rank), "채용 공고"].filter(Boolean).join(" ");
+  if (id === "menu") return [one(v.sort) || "메뉴 변경", one(v.change)].filter(Boolean).join(": ");
+  return one(v.point) || one(v.goal) || (one(v.used_for) ? `${one(v.used_for)} 디자인` : "디자인 요청");
+}
+export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.desc].filter(Boolean).join(" / ");
+export function textOf(id: string, shop: string, v: Answers, photos: Record<Slot, number>, items: MenuItem[] = []) {
+  const f = formOf(id), out = [`[${f.name}]`, `매장명: ${shop}`];
+  for (const x of f.fields) { const a = (v[x.k] ?? "").trim(); if (a || !x.optional) out.push(`${x.name}:${a.includes("\n") ? "\n" : " "}${a}`); }
+  if (items.length) out.push("메뉴별:", ...items.map((m) => `- ${itemText(m)}`));
+  for (const p of f.photos) if (photos[p.slot]) out.push(`${p.name}: ${photos[p.slot]}장`);
+  return out.join("\n");
+}
+
+const flat = (s: string) => s.replace(/\([^)]*\)/g, "").replace(/[\s*·•▶■□\-[\]]/g, "");
+const LABELS = FORMS.flatMap((f) => [...f.fields.map((x) => ({ f: f.id, k: x.k, key: flat(x.name) })), ...f.photos.map((p) => ({ f: f.id, k: "", key: flat(p.name) }))]);
+/** 카톡으로 받은 양식 글을 칸으로 나눈다. ‘항목: 내용’ 줄을 찾고, 항목이 없는 줄은 앞 항목에 붙인다 */
+export function readForm(text: string): { id: string; v: Answers; shop: string } | null {
+  const v: Record<string, Answers> = {}, hit: Record<string, number> = {}; let at: { f: string; k: string }[] = [], shop = "";
+  for (const raw of text.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim(); if (/^[-=_─]{4,}$/.test(line)) { at = []; continue; }
+    // 이름 안에 괄호와 쌍점이 있을 수 있어, 괄호를 건너뛴 첫 쌍점에서 나눈다
+    const m = line.match(/^((?:[^:：(]|\([^)]*\))+)[:：]\s*(.*)$/), key = m ? flat(m[1]) : "";
+    if (key === "매장명" || key === "매장") { shop = m![2]; at = []; continue; }
+    const l = key ? LABELS.filter((x) => x.key === key) : [];
+    if (l.length) { at = l; for (const x of l) { hit[x.f] = (hit[x.f] ?? 0) + 1; if (x.k) (v[x.f] ??= {})[x.k] = m![2].trim(); } }
+    else if (line && !/양식$/.test(line) && !/^\(선택\s*사항\)$/.test(line)) for (const x of at) if (x.k) { const o = v[x.f][x.k]; v[x.f][x.k] = o ? o + "\n" + line : line; }
+  }
+  // 여러 양식이 함께 붙어 있으면 실제로 채워진 것을 고른다
+  const full = (id: string) => Object.values(v[id] ?? {}).filter(Boolean).length, id = Object.keys(hit).sort((a, b) => full(b) - full(a) || hit[b] - hit[a])[0];
+  if (!id) return null;
+  const a = { ...v[id] };
+  for (const f of formOf(id).fields) if (f.pick && a[f.k]) { const x = a[f.k].replace(/\s/g, ""); a[f.k] = [...f.pick].reverse().find((p) => p.replace(/\s/g, "") === x) ?? f.pick.find((p) => x.includes(p.replace(/\s/g, ""))) ?? ""; }
+  return { id, v: a, shop };
+}

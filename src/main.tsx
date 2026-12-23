@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { db, loadBase, loadDay, loadRooms, loadSignups, loadTasks, loadWaiting, say, signOut, watch, type Base, type Detail, type ReportRow, type Room, type Signup, type Task, type Topic, type Waiting } from "./api";
+import { db, loadBase, loadChanges, loadDay, loadRooms, loadSignups, loadTasks, loadWaiting, say, signOut, watch, type Base, type Detail, type ReportRow, type Room, type Signup, type Task, type Topic, type Waiting } from "./api";
 import { AppCtx, homeDay, inCo, myCompanies, type App } from "./lib";
 import { Home } from "./pages/Home";
 import { Join, Login, SignUp, Waiting as WaitingPage } from "./pages/Login";
@@ -31,13 +31,13 @@ const savedCo = () => { try { return localStorage.getItem(CO_KEY) ?? ""; } catch
 function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) {
   const [picked, setPicked] = useState(savedCo);
   const setCo = useCallback((id: string) => { setPicked(id); try { localStorage.setItem(CO_KEY, id); } catch { /* 저장이 막혀도 이번 화면에서는 동작 */ } }, []);
-  const [base, setBase] = useState<Base | null>(), [tasks, setTasks] = useState<Task[]>([]), [err, setErr] = useState(""), [toast, setToast] = useState("");
+  const [base, setBase] = useState<Base | null>(), [tasks, setTasks] = useState<Task[]>([]), [changes, setChanges] = useState<number[]>([]), [err, setErr] = useState(""), [toast, setToast] = useState("");
   const [rooms, setRooms] = useState<Room[]>([]), [dayRows, setDayRows] = useState<ReportRow[]>([]), [waiting, setWaiting] = useState<Waiting[]>([]), [signups, setSignups] = useState<Signup[]>([]), [tick, setTick] = useState({ tasks: 0, rooms: 0, reports: 0, spend: 0 }), [more, setMore] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null), [form, setForm] = useState<{ t?: Partial<Task>; d?: Detail } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const guard = useCallback(async (f: () => Promise<void>) => { try { await f(); setErr(""); } catch (e) { setErr(say(e)); } }, []);
-  const reload = useCallback(() => guard(async () => setTasks(await loadTasks())), [guard]), reloadRooms = useCallback(() => guard(async () => setRooms(await loadRooms())), [guard]), reloadSpend = useCallback(() => guard(async () => setWaiting(await loadWaiting())), [guard]);
+  const reload = useCallback(() => guard(async () => { const [t, c] = await Promise.all([loadTasks(), loadChanges()]); setTasks(t); setChanges(c); }), [guard]), reloadRooms = useCallback(() => guard(async () => setRooms(await loadRooms())), [guard]), reloadSpend = useCallback(() => guard(async () => setWaiting(await loadWaiting())), [guard]);
   const reloadDay = useCallback((b: Base) => guard(async () => setDayRows(b.role.can_report || b.role.see_report ? await loadDay(homeDay(b)) : [])), [guard]), baseRef = useRef<Base | null>(null);
-  const reloadAll = useCallback(() => guard(async () => { const b = await loadBase(uid); baseRef.current = b; if (b) { const [t, r, w, s] = await Promise.all([loadTasks(), loadRooms(), loadWaiting(), b.me.is_admin || b.role.can_invite_store ? loadSignups() : [], reloadDay(b)]); setTasks(t); setRooms(r); setWaiting(w); setSignups(s); } setBase(b); }), [uid, guard, reloadDay]);
+  const reloadAll = useCallback(() => guard(async () => { const b = await loadBase(uid); baseRef.current = b; if (b) { const [t, r, w, s, c] = await Promise.all([loadTasks(), loadRooms(), loadWaiting(), b.me.is_admin || b.role.can_invite_store ? loadSignups() : [], loadChanges(), reloadDay(b)]); setTasks(t); setChanges(c); setRooms(r); setWaiting(w); setSignups(s); } setBase(b); }), [uid, guard, reloadDay]);
   useEffect(() => {
     void reloadAll();
     const bump = (t: Topic) => setTick((x) => ({ ...x, [t]: x[t] + 1 }));
@@ -60,8 +60,8 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   const app = useMemo<App | null>(() => {
     if (!base) return null;
     const cos = base.role.side === "hq" ? myCompanies(base) : [], co = cos.length > 1 && cos.some((c) => c.id === picked) ? picked : "";
-    return { ...base, tasks: co ? tasks.filter((t) => t.company_id === co) : tasks, rooms, dayRows, waiting, signups, tick, co, setCo, reload: reloadAll, reloadRooms, reloadSpend, run, quick, open: setOpenId, create: (t) => { setOpenId(null); setForm({ t: co ? { company_id: co, ...t } : t }); } };
-  }, [base, tasks, rooms, dayRows, waiting, signups, tick, picked, setCo, reloadAll, reloadRooms, reloadSpend, run, quick]);
+    return { ...base, tasks: co ? tasks.filter((t) => t.company_id === co) : tasks, rooms, dayRows, waiting, signups, changes, tick, co, setCo, reload: reloadAll, reloadRooms, reloadSpend, run, quick, open: setOpenId, create: (t) => { setOpenId(null); setForm({ t: co ? { company_id: co, ...t } : t }); } };
+  }, [base, tasks, rooms, dayRows, waiting, signups, changes, tick, picked, setCo, reloadAll, reloadRooms, reloadSpend, run, quick]);
   if (base === undefined) return <p className="empty center">{err ? <>{err} <button onClick={() => void reloadAll()}>다시 시도</button></> : "불러오는 중"}</p>;
   if (!app) return <WaitingPage again={reloadAll} />;
   const r = app.role, cos = r.side === "hq" ? myCompanies(app) : [], unread = tasks.reduce((n, t) => n + t.unread, 0) + rooms.reduce((n, x) => n + (x.muted ? 0 : x.unread), 0), stuck = r.see_paid ? waiting.filter((w) => w.status === 0 && inCo(app, w.company_id)).length : waiting.filter((w) => w.status === 2 && w.created_by === app.me.id).length;
