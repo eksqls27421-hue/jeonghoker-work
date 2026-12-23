@@ -11,7 +11,7 @@ const VIEW = "work-app-calendar", savedView = () => { try { return localStorage.
 
 export function PlanRow({ x, onEvent, withDay }: { x: Item; onEvent?: (e: PlanEvent) => void; withDay?: boolean }) {
   const a = useApp(), go = x.task ? () => a.open(x.task!.id) : x.event ? () => (onEvent ? onEvent(x.event!) : (location.hash = `#/calendar/${x.day}`)) : x.go ? () => { location.hash = `#/${x.go}`; } : undefined;
-  const body = <><span className={`dot c-${x.cat}`} aria-hidden="true" /><span className="rowt"><b>{x.title}</b><small>{[withDay && fmtDay(x.day), x.at, x.sub, x.type !== "off" && x.type !== "mine" && x.who[0] && `담당 ${nameOf(a, x.who[0])}`].filter(Boolean).join(" · ")}</small></span><em className={`tag c-${x.cat}`}>{x.done ? "끝남" : x.type === "due" ? "마감" : x.type === "event" ? EVENT[x.event!.kind] : CAT[x.cat]}</em></>;
+  const body = <><span className={`dot c-${x.cat}`} aria-hidden="true" /><span className="rowt"><b>{x.title}</b><small>{[withDay && fmtDay(x.day), x.at, x.sub, x.type !== "off" && x.type !== "mine" && x.who[0] && `담당 ${nameOf(a, x.who[0])}`].filter(Boolean).join(" · ")}</small></span><em className={`tag c-${x.cat}`}>{x.done ? "끝남" : x.type === "due" ? "마감" : x.type === "mine" ? "내 할 일" : x.type === "event" ? EVENT[x.event!.kind] : CAT[x.cat]}</em></>;
   return go ? <button className="row" onClick={go}>{body}</button> : <p className="row still">{body}</p>;
 }
 

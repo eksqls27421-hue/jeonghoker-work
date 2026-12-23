@@ -9,7 +9,8 @@ import { Sheet, StorePick } from "../ui";
 import { EventForm, EventSheet, PlanRow } from "./Calendar";
 
 type Bar = { x: Item; from: number; to: number; lane: number; /** 앞뒤 주로 이어짐 */ cutL: boolean; cutR: boolean };
-const label = (x: Item) => (x.type === "off" ? x.title.replace(" 쉬는 날", " 휴가") : x.title);
+/** 막대에는 짧게: 종류는 색으로 보이므로 제목 앞의 "촬영:" 같은 말은 뺀다 */
+const label = (x: Item) => (x.type === "off" ? x.title.replace(" 쉬는 날", " 휴가") : x.title.replace(/^(촬영|메뉴 변경|디자인 요청|공고 요청): */, ""));
 /** 자리가 모자라면 끝난 것, 마감, 내 할 일이 먼저 숨는다 */
 const low = (x: Item) => (x.done ? 2 : x.type === "due" || x.type === "mine" ? 1 : 0);
 /** 한 주의 막대 자리: 긴 것부터 위에 놓고, 겹치면 아래 줄로 */
@@ -36,12 +37,12 @@ function Grid({ day, items, onPick }: { day: string; items: Item[]; onPick: (d: 
   return <div ref={box} className={`cal${slim ? " slim" : ""}${tiny ? " tiny" : ""}`} style={{ height: fit.h || undefined, gridTemplateRows: `24px repeat(${n},minmax(0,1fr))` }}>
     <div className="wds" aria-hidden="true">{["일", "월", "화", "수", "목", "금", "토"].map((d) => <span key={d}>{d}</span>)}</div>
     {fit.h > 0 && weeks.map((w) => {
-      const bars = lanes(w, items), top = tiny ? 16 : slim ? (w.some(holiday) ? 33 : 22) : 29, most = Math.max(0, Math.floor((row - top) / one)), need = Math.max(0, ...bars.map((b) => b.lane + 1));
-      // 좁은 화면에서 자리가 남는 주는 담당자 이름을 둘째 줄에 적는다
-      const two = slim && need > 0 && top + need * 30 <= row, h = two ? 30 : one, shown = bars.filter((b) => b.lane < most);
+      const bars = lanes(w, items), top = tiny ? 16 : slim ? (w.some(holiday) ? 33 : 22) : 29, most = Math.min(slim ? 2 : 3, Math.max(0, Math.floor((row - top) / one))), need = Math.min(most, Math.max(0, ...bars.map((b) => b.lane + 1)));
+      // 하루에 휴대폰은 둘, 컴퓨터는 셋까지만 보이고 나머지는 "+2"로 적는다. 좁은 화면에서 자리가 남는 주는 담당자 이름을 둘째 줄에 적는다
+      const two = slim && need > 0 && top + need * 29 <= row, h = two ? 29 : one, shown = bars.filter((b) => b.lane < most);
       return <div key={w[0]} className="wk">
         {w.map((d, c) => { const l = items.filter((x) => x.day === d), off = holiday(d), rest = l.length - shown.filter((b) => b.from <= c && b.to >= c).length; return <button key={d} type="button" data-day={d} aria-label={`${fmtDay(d)}${off ? ` ${off}` : ""} 일정 ${l.length}개`} className={`${d === now ? "now" : ""}${d.slice(0, 7) !== day.slice(0, 7) ? " far" : ""}${c === 0 || off ? " red" : ""}`} onClick={() => onPick(d)}><b>{+d.slice(8)}</b>{off && <small className="hol">{off}</small>}{rest > 0 && <small className="more">+{rest}</small>}</button>; })}
-        {shown.map(({ x, from, to, lane, cutL, cutR }) => <span key={x.key} aria-hidden="true" className={`ev c-${x.cat}${two ? " two" : ""}${x.done ? " fin" : ""}${cutL ? " cutl" : ""}${cutR ? " cutr" : ""}${w.slice(from, to + 1).every((d) => d.slice(0, 7) !== day.slice(0, 7)) ? " far" : ""}`} style={{ left: `calc(${from} * 100% / 7)`, width: `calc(${to - from + 1} * 100% / 7)`, top: top + lane * h, height: h }}><span>{two && !who(x) ? <span className="fold2">{label(x)}</span> : label(x)}{who(x) && <small>{two ? "" : " "}{who(x)}</small>}</span></span>)}
+        {shown.map(({ x, from, to, lane, cutL, cutR }) => <span key={x.key} aria-hidden="true" className={`ev c-${x.cat}${two ? " two" : ""}${x.done ? " fin" : ""}${cutL ? " cutl" : ""}${cutR ? " cutr" : ""}${w.slice(from, to + 1).every((d) => d.slice(0, 7) !== day.slice(0, 7)) ? " far" : ""}`} style={{ left: `calc(${from} * 100% / 7)`, width: `calc(${to - from + 1} * 100% / 7)`, top: top + lane * h, height: h }}><span><i>{two && !who(x) ? <span className="fold2">{label(x)}</span> : label(x)}{who(x) && (two || !slim) && <small>{who(x)}</small>}</i></span></span>)}
       </div>; })}</div>;
 }
 
