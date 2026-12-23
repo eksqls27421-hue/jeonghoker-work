@@ -118,3 +118,4 @@ dialog.shoot{width:100vw;height:100dvh;margin:0;background:#101222;color:#fff;ov
 .menutext{display:grid;gap:12px;justify-items:start;padding:12px 0;border-bottom:1px solid var(--line)}.menutext .form{width:100%}.lang{gap:8px;grid-template-columns:minmax(0,1fr)}.lang legend{font-weight:600;font-size:15px}
 .pw{position:relative}.pw input{width:100%;padding-right:78px}.pw button{position:absolute;right:4px;bottom:4px;min-height:36px;padding:0 12px;border:0;background:none;color:var(--main);font-size:14px;font-weight:600}
 .makes{gap:10px;grid-template-columns:minmax(0,1fr)}.makes legend{font-weight:600;font-size:15px}.formname .tag{margin-left:8px}.galt .tag+.tag{margin-left:5px}
+.visits a{margin-left:8px}.visits a+a{margin-left:4px}.steps{display:grid;gap:14px;padding-left:20px;margin:12px 0}

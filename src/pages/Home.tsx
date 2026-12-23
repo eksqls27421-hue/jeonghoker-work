@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Task } from "../api";
-import { byDue, dayKey, fmtDay, hm, homeDay, inCo, manages, myCompanies, place, roomName, storeCo, today, useApp, won } from "../lib";
+import { addDays, byDue, dayKey, fmtDay, hm, homeDay, inCo, manages, myCompanies, place, roomName, storeCo, today, useApp, won } from "../lib";
 import { Alerts } from "./Alerts";
+import { useVisits } from "./Trials";
 import { InstallCard } from "./Install";
 import { Page, TaskList, TaskRow } from "../ui";
 
@@ -29,6 +30,8 @@ export function Home() {
   else tiles = [
     ...(r.see_all ? [T("ok", "승인할 비용", "rose", money(0), "승인할 비용이 없어요", sum(money(0)))] : [T("new", "새 요청", "rose", fresh, "새 요청이 없어요")]),
     T("due", r.see_all ? "오늘까지 끝낼 일" : "내가 오늘 끝낼 일", "lemon", dueMine, "밀린 일이 없어요"), T("check", "확인할 시안", "lilac", check, "확인할 시안이 없어요"), visitTiles[0], ...report, ...backTile, chat];
+  const guests = useVisits(now, addDays(now, 1)), guest = guests.filter((v) => v.state === "wait");
+  if (guests.length && !r.see_paid) tiles.push(G("trials", "오늘 체험단·왕홍", "sky", guests.length, guest.length ? `${hm(guest[0].visit_at!)} ${guest[0].list.name}부터` : "모두 다녀갔어요", "calendar/trials"));
   const news = go.filter((t) => a.changes.includes(t.id));
   if (news.length) tiles.unshift(T("change", "새 메뉴 변경·특이사항", "rose", news, ""));
   if (a.signups.length) tiles.unshift(G("join", "가입 신청", "peach", a.signups.length, a.signups.map((s) => s.name).join(", "), "people"));

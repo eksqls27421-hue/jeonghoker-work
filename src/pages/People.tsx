@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Links } from "./Links";
 import { approve, db, invite, loadCards, reject, resetCode, setActive, updateMember, type Card, type Member, type Signup } from "../api";
 import { fmtTime, telText, useApp } from "../lib";
 import { Fold, Page, Sheet } from "../ui";
@@ -26,7 +27,7 @@ export function People() {
         const l = a.members.filter((m) => storesOf(m.id).includes(s.id)).sort((x, y) => role(x).rank - role(y).rank);
         return <Fold key={s.id} title={s.name} sum={l.length ? `${l.length}명` : "아직 없음"}>{l.length ? l.map(row) : <p className="empty">위의 ‘직원 초대’로 초대하거나, 가입 신청을 기다려 주세요.</p>}</Fold>;
       })}</section>
-      {a.me.is_admin && <AddStore />}
+      {a.me.is_admin && <><AddStore /><Links /></>}
       {ask && <Form key={ask.user_id} m={null} ask={ask} onClose={() => setAsk(undefined)} onCode={() => {}} stores={ask.store_id ? [ask.store_id] : []} cos={ask.store_id ? [] : [ask.company_id]} />}
       {edit && <Form m={edit === "new" ? null : edit} onClose={() => setEdit(null)} onCode={(name, c) => { setEdit(null); setCode({ name, code: c }); }} stores={edit === "new" ? [] : storesOf(edit.id)} cos={edit === "new" ? [] : cosOf(edit.id)} />}
       {code && <CodeSheet {...code} onClose={() => setCode(undefined)} />}

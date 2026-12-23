@@ -1,0 +1,99 @@
+/**
+ * 체험단 시트 → 정호커 업무 어플
+ * 시트는 읽기만 하고 고치지 않아요. 예산과 비용 칸은 보내지 않아요.
+ * 처음 한 번: 위쪽 함수 목록에서 start를 고르고 실행 → 권한 허용. 그 뒤로는 30분마다 저절로 돌아요.
+ * 그만하려면: stop을 실행해요.
+ */
+const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__";
+const TZ = "Asia/Seoul";
+
+function start() {
+  stop();
+  PropertiesService.getScriptProperties().deleteAllProperties();
+  ScriptApp.newTrigger("sync").timeBased().everyMinutes(30).create();
+  send();
+}
+function stop() {
+  ScriptApp.getProjectTriggers().filter((t) => t.getHandlerFunction() === "sync").forEach((t) => ScriptApp.deleteTrigger(t));
+}
+function sync() {
+  const h = +Utilities.formatDate(new Date(), TZ, "H");
+  if (h >= 8 && h < 23) send();
+}
+
+function send() {
+  const props = PropertiesService.getScriptProperties(), ended = [], lists = readMaster();
+  if (!lists.length) throw new Error("진행 체크 탭에서 매장 시트를 찾지 못했어요. 표 모양이 바뀌었는지 확인해 주세요.");
+  for (const l of lists) {
+    // 끝난 매장은 한 번만 읽고 그다음부터는 건너뛴다
+    if (!l.active && props.getProperty(l.id)) continue;
+    try {
+      const file = SpreadsheetApp.openById(l.file), tab = l.gid ? file.getSheets().find((s) => String(s.getSheetId()) === l.gid) : l.tab ? file.getSheetByName(l.tab) : file.getSheets()[0];
+      if (!tab) throw new Error("탭을 찾지 못했어요");
+      Object.assign(l, readTab(tab.getDataRange().getDisplayValues(), new Date()));
+      if (!l.active) ended.push(l.id);
+    } catch (e) { console.warn(l.name + ": " + e.message); }   // 못 읽은 목록은 rows 없이 보내 어플의 예전 내용을 그대로 둔다
+  }
+  const body = lists.map(({ id, name, kind, active, goal, offer, url, rows }) => ({ id, name, kind, active, goal, offer, url, rows }));
+  const r = UrlFetchApp.fetch(APP + "/rest/v1/rpc/push_trials", { method: "post", contentType: "application/json", headers: { apikey: APP_KEY }, payload: JSON.stringify({ p_key: SECRET, p_lists: body }), muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error("어플이 받지 못했어요: " + r.getContentText().slice(0, 300));
+  const bad = JSON.parse(r.getContentText()).bad;
+  if (bad.length) console.warn(bad.join("\n"));
+  else ended.forEach((id) => props.setProperty(id, "1"));
+}
+
+const squash = (s) => String(s || "").replace(/\s/g, "");
+const fileId = (s) => (String(s || "").match(/\/spreadsheets\/d\/([\w-]{20,})/) || [])[1];
+
+/** 진행 체크 탭: 왼쪽 표는 체험단, 오른쪽 표는 왕홍 */
+function readMaster() {
+  const tab = SpreadsheetApp.openById(MASTER).getSheetByName("진행 체크"), range = tab.getDataRange(), text = range.getDisplayValues(), rich = range.getRichTextValues(), formula = range.getFormulas();
+  const link = (r, c) => [rich[r][c] && rich[r][c].getLinkUrl(), formula[r][c], text[r][c]].find((x) => fileId(x)) || "";
+  const bot = SpreadsheetApp.openById(BOT).getSheetByName("설정").getDataRange().getDisplayValues().map((r) => ({ name: squash(r[1]), file: fileId(r[2]) || String(r[2]).trim(), tab: String(r[3]).trim() }));
+  const head = text.findIndex((r) => r.filter((x) => squash(x) === "매장").length >= 1 && r.some((x) => squash(x).includes("진행상황")));
+  if (head < 0) return [];
+  const starts = text[head].map((x, i) => (squash(x) === "매장" ? i : -1)).filter((i) => i >= 0), out = new Map();
+  starts.forEach((from, n) => {
+    const to = starts[n + 1] || text[head].length, col = (w) => { for (let i = from; i < to; i++) if (squash(text[head][i]).includes(w)) return i; return -1; };
+    const at = { goal: col("모집"), state: col("진행상황"), round: col("차수"), url: col("매장전달") };
+    if (at.state < 0 || at.url < 0) return;
+    for (let r = head + 1; r < text.length; r++) {
+      const store = text[r][from].trim(), url = link(r, at.url), file = fileId(url);
+      if (!store || !file) continue;
+      const round = at.round < 0 ? "" : text[r][at.round].trim(), name = store + (round && !squash(store).includes(squash(round)) ? " " + round : ""), kind = n > 0 || store.includes("왕홍") ? "wanghong" : "trial";
+      const gid = (url.match(/[?#&]gid=(\d+)/) || [])[1] || "", same = bot.filter((b) => b.file === file), hint = same.find((b) => b.name === squash(name)) || same.find((b) => round && (b.name + squash(b.tab)).includes(squash(round))) || (same.length === 1 ? same[0] : null);
+      const tabName = hint ? hint.tab : "", id = [file, tabName || gid].join(":"), active = squash(text[r][at.state]) === "진행중";
+      if (out.has(id) && (out.get(id).active || !active)) continue;
+      out.set(id, { id, file, gid: tabName ? "" : gid, tab: tabName, name, kind, active, goal: at.goal < 0 ? "" : text[r][at.goal].trim(), offer: "", url: "https://docs.google.com/spreadsheets/d/" + file + "/edit" + (gid ? "#gid=" + gid : "") });
+    }
+  });
+  return [...out.values()];
+}
+
+/** 매장 시트의 예약 목록. 칸은 제목으로 찾는다 */
+function readTab(v, now) {
+  const head = v.findIndex((r) => r.some((x) => /^NO\.?$/i.test(squash(x))) && r.some((x) => squash(x).includes("예약명")));
+  if (head < 0) throw new Error("예약명 줄을 찾지 못했어요");
+  const h = v[head].map(squash), col = (...w) => h.findIndex((x) => w.some((y) => x.includes(y))), c = { no: h.findIndex((x) => /^NO\.?$/i.test(x)), name: col("예약명"), fan: col("팔로워"), day: col("방문날짜"), time: col("방문시간"), offer: col("제공내역"), people: col("인원"), note: col("비고"), done: col("방문완료"), post: col("업로드"), review: col("따종") };
+  const get = (r, i) => (i < 0 ? "" : String(r[i] || "").trim()), url = (s) => (s.match(/https?:\/\/[^\s"'<>\u3000-\u9fff]+/) || [""])[0].replace(/^http:/, "https:");
+  let offer = "";
+  for (const r of v.slice(0, head)) { const i = r.findIndex((x) => squash(x).startsWith("제공내역")); if (i >= 0) { offer = String(r[i]).split(/[:：]/).slice(1).join(":").trim() || r.slice(i + 1).map((x) => String(x).trim()).find(Boolean) || ""; break; } }
+  const live = [], gone = [];
+  for (const r of v.slice(head + 1)) {
+    const name = get(r, c.name), no = get(r, c.no), note = get(r, c.note), done = get(r, c.done);
+    if (!name || /기존/.test(no)) continue;
+    const raw = c.fan >= 0 && !h[c.fan + 1] ? get(r, c.fan + 1) : "", at = visitAt(raw, now) || visitAt(get(r, c.day) + " " + get(r, c.time), now), cancel = !no && /취소/.test(note + done), people = get(r, c.people);
+    if (!at && !no && !cancel) continue;
+    (cancel ? gone : live).push({ no: +no || null, name, followers: get(r, c.fan), visit_at: at, offer: get(r, c.offer), people: /^\d+$/.test(people) ? people + "인" : people, note: note.replace(/★\s*추가/g, "").trim(), state: cancel ? "cancel" : /노쇼/.test(done) ? "noshow" : /^[OoㅇVv✓0○]/.test(done) ? "done" : "wait", post_url: url(get(r, c.post)), review_url: url(get(r, c.review)) });
+  }
+  // 줄 순서가 바뀌어도 같은 예약으로 알아보게 이름으로 짝짓는다. 이름이 같으면 몇 번째인지로 나눈다
+  const seen = {};
+  return { offer, rows: live.concat(gone).map((x) => { seen[x.name] = (seen[x.name] || 0) + 1; return Object.assign({ key: x.name + "#" + seen[x.name] }, x); }) };
+}
+/** "12.29 19:30", "12월 29일 19시 30분" → 시각. 해는 오늘과 가장 가까운 쪽 */
+function visitAt(s, now) {
+  const m = s.match(/(\d{1,2})\s*[.월\/]\s*(\d{1,2})\s*일?[^\d]*(\d{1,2})\s*[:시]\s*(\d{1,2})?/);
+  if (!m || +m[1] > 12 || +m[2] > 31 || +m[3] > 23) return null;
+  const two = (x) => String(x || 0).padStart(2, "0"), y = now.getUTCFullYear();
+  return [y - 1, y, y + 1].map((k) => k + "-" + two(m[1]) + "-" + two(m[2]) + "T" + two(m[3]) + ":" + two(m[4]) + ":00+09:00").filter((k) => !isNaN(new Date(k))).sort((a, b) => Math.abs(new Date(a) - now) - Math.abs(new Date(b) - now))[0] || null;
+}

@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
-export const db = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_KEY);
+export const APP_URL: string = import.meta.env.VITE_SUPABASE_URL, APP_KEY: string = import.meta.env.VITE_SUPABASE_KEY;
+export const db = createClient(APP_URL, APP_KEY);
 export const ID_DOMAIN = "@id.jeonghoker.invalid";
 
 export type Role = {
@@ -323,3 +324,22 @@ export type BoardKind = "book" | "voc" | "sales" | "weather";
 export type Board<T = Record<string, unknown>> = { store_id: string | null; day: string; kind: BoardKind; data: T; updated_by: string; updated_at: string };
 export const loadBoards = async (days: string[], kinds: BoardKind[]) => ok(await db.from("boards").select("store_id,day,kind,data,updated_by,updated_at").in("day", days).in("kind", kinds)) as Board[];
 export async function saveBoard(p_store: string | null, p_day: string, p_kind: BoardKind, p_data: object) { ok(await db.rpc("save_board", { p_store, p_day, p_kind, p_data })); }
+export type VocPost = { id: number; store_id: string; day: string; kind: "voice" | "action"; author: string; body: string; created_at: string; edited_at: string | null };
+export const loadVocPosts = async (day: string) => ok(await db.from("voc_posts").select("*").eq("day", day).order("created_at")) as VocPost[];
+export async function saveVoc(p_id: number | null, p_store: string, p_day: string, p_kind: VocPost["kind"], p_body: string) { ok(await db.rpc("save_voc", { p_id, p_store, p_day, p_kind, p_body })); }
+export async function dropVoc(p_id: number) { ok(await db.rpc("drop_voc", { p_id })); }
+
+// ── 체험단: 구글 시트에서 들어온다. 여기서는 보기만 한다 ─────────────
+export type Trial = { id: string; name: string; kind: "trial" | "wanghong"; company_id: string; store_id: string | null; active: boolean; goal: string; offer: string; url: string; synced_at: string | null; booked: number; visited: number; posted: number; noshow: number; next_at: string | null };
+export type Visit = { list_id: string; key: string; no: number | null; name: string; followers: string; visit_at: string | null; offer: string; people: string; note: string; state: "wait" | "done" | "noshow" | "cancel"; post_url: string; review_url: string };
+export type DayVisit = Pick<Visit, "list_id" | "key" | "name" | "visit_at" | "people" | "state"> & { list: Pick<Trial, "name" | "kind" | "company_id"> };
+export const loadTrials = async () => ok(await db.rpc("trial_summary")) as Trial[];
+export const loadVisits = async (list: string) => ok(await db.from("trial_visits").select("*").eq("list_id", list).order("visit_at", { nullsFirst: false })) as Visit[];
+/** from일부터 to일 앞까지의 방문. 취소는 빼고 */
+export const loadVisitDays = async (from: string, to: string) => ok(await db.from("trial_visits").select("list_id,key,name,visit_at,people,state,list:trial_lists!inner(name,kind,company_id)").gte("visit_at", `${from}T00:00:00+09:00`).lt("visit_at", `${to}T00:00:00+09:00`).neq("state", "cancel").order("visit_at")) as unknown as DayVisit[];
+export type LinkState = { key: boolean; ready: boolean; trials: string | null; lists: number; collect: boolean; boards: string | null };
+export const linkState = async () => ok(await db.rpc("sheet_status")) as LinkState;
+export const trialSetup = async (p_master: string, p_bot: string) => ok(await db.rpc("trial_setup", { p_master, p_bot })) as { need?: boolean; key: string; master: string; bot: string };
+export type SiteLogin = { store_id: string; site: string; ok: boolean; checked_at: string };
+export const loadLogins = async () => ok(await db.from("site_logins").select("*")) as SiteLogin[];
+export const collectSetup = async () => ok(await db.rpc("collect_setup")) as string;

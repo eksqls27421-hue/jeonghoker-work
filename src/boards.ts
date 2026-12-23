@@ -2,11 +2,14 @@ import type { Store } from "./api";
 import { addDays, fmtDay, today } from "./lib";
 
 /** 예약 한 팀. n 이름, tel 연락처 뒷자리, q 요청 (30일 뒤 서버가 지운다) */
-export type Row = { t: string; p: number; n?: string; tel?: string; seat?: string; src?: "naver" | "catch" | "phone" | "etc"; q?: string };
+export type Row = { t: string; p: number; n?: string; tel?: string; seat?: string; src?: "naver" | "catch" | "phone" | "etc"; q?: string; /** 손으로 더한 팀. 수집기가 새로 보내도 남는다 */ hand?: boolean };
 export type Book = { rows: Row[]; asof?: string; cleared?: boolean };
 export const SRC: Record<string, string> = { naver: "네이버", catch: "캐치테이블", phone: "전화", etc: "그 밖" };
-export type Review = { src: "naver" | "google" | "catch" | "delivery" | "blog"; star: number | null; text: string; bad?: boolean; good?: boolean; sin?: boolean };
-export type Voc = { list: Review[]; reply?: [number, number] };
+export type Review = { src: "naver" | "google" | "catch" | "delivery" | "blog"; star: number | null; text: string; bad?: boolean; good?: boolean; sin?: boolean; /** 단 답글 */ ans?: string };
+/** 정리본: 요약 두세 문장과 갈래별 줄 */
+export type VocSum = { summary?: string; issues?: string[]; service?: string[]; menu?: string[]; space?: string[] };
+export const PARTS: [Exclude<keyof VocSum, "summary">, string][] = [["issues", "개선 포인트"], ["service", "서비스"], ["menu", "메뉴"], ["space", "공간·분위기"]];
+export type Voc = { list: Review[]; reply?: [number, number]; sum?: VocSum };
 export const FROM: Record<Review["src"], string> = { naver: "네이버", google: "구글", catch: "캐치테이블", delivery: "배달앱", blog: "블로그" };
 
 const PET: Record<string, string> = { "스케줄 성수": "스성", "스케줄 합정": "스합", "스케줄 동탄": "스동", "더기와 합정": "더합", "더기와 압구정": "더압", "샤브인서울 합정": "샤합", "샤브인서울 신용산": "샤용", "우나 용산": "우용", "우나 마곡": "우마", "공감 합정": "공합", "공감 홍대": "공홍", "해정집": "해정", "대목": "대목" };
@@ -101,7 +104,7 @@ export const vocSum = (v: Voc) => { const n = (f: (r: Review) => unknown) => v.l
 const starred = (r: Review) => `[${FROM[r.src]}${r.star !== null ? ` ★${r.star}` : ""}] ${r.text.replace(/\n+/g, " ") || "글 없이 별점만"}${r.sin ? " (신고)" : ""}`;
 export function vocText(store: string, day: string, v: Voc, full = false) {
   const s = vocSum(v), bad = v.list.filter((r) => r.bad), txt = v.list.filter((r) => r.text);
-  return [`[${store} VOC] ${fmtDay(day)} 데일리 리뷰`, `리뷰 ${s.all}건 (네이버 ${s.naver}, 구글 ${s.google}, 캐치 ${s.catch}, 배달 ${s.delivery}) / 블로그 ${s.blog}건`, `칭찬 ${s.good}건 / 미흡 ${s.bad}건${v.reply ? ` / 답글 ${v.reply[0]}/${v.reply[1]}` : ""}`,
+  return [`[${store} VOC] ${fmtDay(day)} 데일리 리뷰`, `리뷰 ${s.all}건 (네이버 ${s.naver}, 구글 ${s.google}, 캐치 ${s.catch}, 배달 ${s.delivery}) / 블로그 ${s.blog}건`, `칭찬 ${s.good}건 / 미흡 ${s.bad}건${v.reply ? ` / 답글 ${v.reply[0]}/${v.reply[1]}` : ""}`, ...(v.sum?.summary ? ["", v.sum.summary] : []), ...PARTS.flatMap(([k, n]) => (v.sum?.[k]?.length ? ["", `■ ${n}`, ...v.sum[k].map((x) => `- ${x}`)] : [])),
     ...(bad.length ? ["", `■ 미흡 ${bad.length}건`, ...bad.map((r) => `- ${starred(r)}`)] : []), ...(full && txt.length ? ["", "■ 리뷰 원문", ...txt.map((r, i) => `${i + 1}. ${starred(r)}`)] : [])].join("\n");
 }
 

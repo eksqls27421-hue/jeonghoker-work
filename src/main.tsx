@@ -77,7 +77,7 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
             const n = c.id ? tasks.filter((t) => t.company_id === c.id && t.unread > 0).length : 0;
             return <button key={c.id} aria-pressed={app.co === c.id} onClick={() => setCo(c.id)}>{c.name}{n > 0 && <em className="count" aria-label={`새 대화 있는 업무 ${n}건`}>{n}</em>}</button>;
           })}</div>}
-          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : at === "me" ? <Me /> : <People />}
+          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar trials={arg === "trials"} /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} arg={arg} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : at === "me" ? <Me /> : <People />}
           <p className="mobileme"><a href="#/me">{app.me.name} · {r.name} (내 정보)</a> <button onClick={() => void signOut()}>로그아웃</button></p></main>
       </div>
       {cur && !form && <TaskSheet key={cur.id} t={cur} onClose={() => setOpenId(null)} onEdit={(d) => setForm({ t: cur, d })} />}
