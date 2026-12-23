@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { decideLeave, dropLeave, LEAVE, loadLeaves, loadStaff, type Leave as L, type Staff } from "../apiStaff";
 import { say } from "../api";
-import { addDays, fmtTime, inCo, storeCo, today, useApp, whoIs, type App } from "../lib";
+import { addDays, fmtTime, inCo, storeCo, today, useApp, useFresh, whoIs, type App } from "../lib";
 import { Fold, Page, Sheet } from "../ui";
 import { ClockTab, PunchCard, punches } from "./Clock";
 import { dayText, LeaveForm, LeaveRow, leaveSpan, restOf, since } from "./Staff";
@@ -15,14 +15,14 @@ export function Leave({ arg }: { arg?: string }) {
     {clock ? <>{punches(a) && <PunchCard onDone={() => bump(n + 1)} />}<ClockTab key={n} /></> : <Off />}</Page>;
 }
 function Off() {
-  const a = useApp(), [staff, setStaff] = useState<Staff[]>(), [mine, setMine] = useState<L[]>([]), [near, setNear] = useState<L[]>([]), [err, setErr] = useState(""), [form, setForm] = useState(false), beat = a.tick.notes, me = a.me.id;
+  const a = useApp(), [staff, setStaff] = useState<Staff[]>(), [mine, setMine] = useState<L[]>([]), [near, setNear] = useState<L[]>([]), [err, setErr] = useState(""), [form, setForm] = useState(false), me = a.me.id;
   const load = useCallback(() => Promise.all([loadStaff(), loadLeaves(addDays(today(), -365), addDays(today(), 400), me), loadLeaves(today(), addDays(today(), 60))]).then(([s, m, l]) => { setStaff(s); setMine(m); setNear(l); setErr(""); }, (e) => setErr(say(e))), [me]);
-  useEffect(() => { void load(); }, [load, beat]);
+  useFresh(load);
   if (err) return <p className="alert" role="alert">{err} <button onClick={() => void load()}>다시 시도</button></p>; if (!staff) return <p className="empty">불러오는 중</p>;
   const my = staff.find((s) => s.member_id === me), rest = my && restOf(my), asks = near.filter((l) => l.may_decide && inHere(a, l.member_id)), coming = near.filter((l) => l.status === 1 && l.member_id !== me && inHere(a, l.member_id)).sort((x, y) => x.from_day.localeCompare(y.from_day)), mates = staff.filter((s) => s.member_id !== me && s.hired && (!s.left_on || s.left_on > today()) && inHere(a, s.member_id)).sort((x, y) => x.hired!.localeCompare(y.hired!));
   return <>
     {asks.length > 0 && <section className="panel"><h2>답할 휴가 신청 {asks.length}건</h2>{asks.map((l) => <Ask key={l.id} l={l} again={load} />)}</section>}
-    {my && !a.role.can_approve && <><div className="tiles pairs"><div className="tile lilac"><span>일한 지</span><strong className="mid">{since(my.hired) || "-"}</strong><small>{my.hired ? `${my.hired} 입사` : a.role.side === "store" ? "점장이 입사일을 적으면 보여요" : "담당 경리가 입사일을 적으면 보여요"}</small></div>
+    {my && !a.role.can_approve && <><div className="tiles pairs"><div className="tile lilac"><span>일한 지</span><strong className="mid">{since(my.hired) || "-"}</strong><small>{my.hired ? `${my.hired} 입사` : a.role.side === "store" && !a.role.can_staff ? "점장이 입사일을 적으면 보여요" : "담당 경리가 입사일을 적으면 보여요"}</small></div>
       <div className="tile mint"><span>남은 휴가</span><strong className="mid">{my.mode === "none" || rest == null || (!my.hired && my.mode !== "fix") ? "-" : dayText(rest)}</strong><small>{my.mode === "none" ? "연차가 없는 근무예요" : rest == null || (!my.hired && my.mode !== "fix") ? "입사일이 있어야 계산돼요" : `전체 ${dayText(my.total!)} · 씀 ${dayText(my.used ?? 0)}${my.waiting ? ` · 신청 중 ${dayText(my.waiting)}` : ""}`}</small></div></div>
       <section className="panel"><div className="secthead"><h2>내 휴가</h2><button className="main" onClick={() => setForm(true)}>휴가 신청</button></div>{mine.length ? <div className="list">{mine.map((l) => <LeaveRow key={l.id} l={l} onDrop={async () => { if (await a.quick(() => dropLeave(l.id), "신청을 취소했어요.")) void load(); }} />)}</div> : <p className="empty">아직 쓴 휴가가 없어요.</p>}</section></>}
     <section className="panel"><h2>쉬는 사람 <small className="off">앞으로 60일</small></h2>{coming.length ? <div className="list">{coming.map((l) => <p key={l.id} className="row still"><span className="rowt"><b>{whoIs(a, l.member_id)}</b><small>{leaveSpan(l)}{l.kind !== "off" && ` · ${LEAVE[l.kind]}`}</small></span></p>)}</div> : <p className="empty">예정된 쉬는 날이 없어요.</p>}</section>

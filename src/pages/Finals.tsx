@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { say, shrink, type Task } from "../api";
 import { dropFinal, eraseFinal, finalPic, finalTargets, finalUrl, loadFinals, putFinal, sayFinal, seeFinal, shareFinal, stepFinal, type Final } from "../apiStaff";
 import { MAKES } from "../forms";
-import { fmtTime, inCo, nameOf, roleOf, storeCo, useApp, whoIs, type App } from "../lib";
+import { fmtTime, inCo, nameOf, roleOf, storeCo, useApp, useFresh, whoIs, type App } from "../lib";
 import { AddLink, Fold, LinkList, Picture, Sheet, StorePick, useDrop } from "../ui";
 
 const KINDS = [...MAKES, "기타"], NOPRINT = ["티오더", "SNS 이미지"];
@@ -11,8 +11,8 @@ const sizeText = (n: number | null) => (n ? (n < 1048576 ? `${Math.max(1, Math.r
 
 /** 완성 이미지 모음: 매장과 종류로 고르고, 누르면 전체와 출력·적용 상태 */
 export function Finals({ openId }: { openId?: number }) {
-  const a = useApp(), [l, setL] = useState<Final[]>(), [err, setErr] = useState(""), [spot, setSpot] = useState(""), [kind, setKind] = useState(""), [todo, setTodo] = useState(false), beat = a.tick.notes;
-  const load = useCallback(() => loadFinals().then((x) => { setL(x); setErr(""); }, (e) => setErr(say(e))), []); useEffect(() => { void load(); }, [load, beat, openId]);
+  const a = useApp(), [l, setL] = useState<Final[]>(), [err, setErr] = useState(""), [spot, setSpot] = useState(""), [kind, setKind] = useState(""), [todo, setTodo] = useState(false);
+  const load = useCallback(() => loadFinals().then((x) => { setL(x); setErr(""); }, (e) => setErr(say(e))), []); useFresh(load);
   const here = (l ?? []).filter((f) => inCo(a, storeCo(a, f.store_id)) && (!spot || f.store_id === spot || spot === `co:${storeCo(a, f.store_id)}`)), kinds = KINDS.filter((k) => here.some((f) => f.make === k)), at = kinds.includes(kind) ? kind : "", left = here.filter((f) => !f.applied_at), show = here.filter((f) => (!at || f.make === at) && (!todo || !f.applied_at)), cur = l?.find((f) => f.id === openId);
   if (err) return <p className="alert" role="alert">{err} <button onClick={() => void load()}>다시 시도</button></p>; if (!l) return <p className="empty">불러오는 중</p>;
   return <><StorePick value={spot} onChange={setSpot} count={(v) => l.filter((f) => inCo(a, storeCo(a, f.store_id)) && (!v || f.store_id === v || v === `co:${storeCo(a, f.store_id)}`)).length} />

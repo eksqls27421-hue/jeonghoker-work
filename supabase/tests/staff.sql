@@ -27,6 +27,12 @@ select pg_temp.be('매니저'); select pg_temp.no('매니저 불가',$$select pu
 select pg_temp.be('경'); select public.save_staff(pg_temp.uid('점장'),'2023-01-01') \g /dev/null
 select pg_temp.be('스경'); select pg_temp.no('담당 아닌 경리 불가',$$select public.save_staff(pg_temp.uid('직원'),'2025-01-01')$$);
 
+-- 누가 어느 매장·회사인지
+create function pg_temp.belong(n text) returns bigint language sql as $$ select (select count(*) from public.member_stores where member_id=pg_temp.uid(n))+(select count(*) from public.member_companies where member_id=pg_temp.uid(n)) $$;
+select pg_temp.be('경'); select pg_temp.is('담당 경리는 매장 직원 소속을 봄',pg_temp.belong('직원'),1::bigint); select pg_temp.be('대표'); select pg_temp.is('대표도 봄',pg_temp.belong('직원'),1::bigint);
+select pg_temp.be('스경'); select pg_temp.is('담당 아닌 경리는 못 봄',pg_temp.belong('직원'),0::bigint); select pg_temp.be('알바'); select pg_temp.is('같은 매장은 서로 봄',pg_temp.belong('직원'),1::bigint); select pg_temp.is('다른 매장은 못 봄',pg_temp.belong('타점장'),0::bigint);
+select pg_temp.no('소속 직접 고치기 불가',$$insert into public.member_stores values(pg_temp.uid('알바'),pg_temp.sid('해정집'))$$);
+
 -- 휴가 신청과 승인
 select pg_temp.be('직원'); select public.save_leave(pg_temp.uid('직원'),'monthly',pg_temp.td()+3,pg_temp.td()+3,1,'가족 행사') \g /dev/null
 select pg_temp.no('겹치는 날 불가',$$select public.save_leave(pg_temp.uid('직원'),'sick',pg_temp.td()+2,pg_temp.td()+4,3,'')$$); select pg_temp.no('스스로 결근 불가',$$select public.save_leave(pg_temp.uid('직원'),'absent',pg_temp.td()-2,pg_temp.td()-2,1,'')$$);

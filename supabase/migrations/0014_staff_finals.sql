@@ -315,3 +315,9 @@ do $do$ declare x text; begin
     execute format('revoke execute on function public.%I from public, anon',x); execute format('grant execute on function public.%I to authenticated',x); end loop;
 end $do$;
 alter publication supabase_realtime add table public.finals, public.final_notes, public.final_people;
+
+-- 직원 관리와 출퇴근에서 누가 어느 매장·회사인지 보여야 한다. 관리하는 사람과 함께 일하는 사람까지만
+grant execute on function private.hr_reach, private.mates to authenticated;
+drop policy r on public.member_stores; create policy r on public.member_stores for select to authenticated using (member_id=(select auth.uid()) or (select private.is_admin()) or private.hr_reach(member_id) or private.mates(member_id));
+drop policy r on public.member_companies; create policy r on public.member_companies for select to authenticated using (member_id=(select auth.uid()) or (select private.is_admin()) or private.hr_reach(member_id) or private.mates(member_id));
+

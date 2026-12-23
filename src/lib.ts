@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect } from "react";
 import type { Approval, Base, Channel, Note, Part, ReportRow, Room, Signup, Task, Topic, Waiting } from "./api";
 
 export const STATUS = ["요청", "진행 중", "확인 대기", "완료"];
@@ -96,3 +96,8 @@ export const roleOf = (a: Base, id: string) => a.roles.find((r) => r.id === a.me
 
 /** 01012345678 → 010-1234-5678 */
 export const telText = (p: string) => p.replace(/^(02|\d{3})(\d{3,4})(\d{4})$/, "$1-$2-$3");
+/** 처음 한 번, 알림이 바뀔 때, 다른 앱에 갔다 돌아올 때 다시 읽는다 */
+export function useFresh(load: () => unknown) {
+  const { tick } = useApp(), beat = tick.notes;
+  useEffect(() => { void load(); const f = () => { if (!document.hidden) void load(); }; document.addEventListener("visibilitychange", f); addEventListener("hashchange", f); return () => { document.removeEventListener("visibilitychange", f); removeEventListener("hashchange", f); }; }, [load, beat]);
+}

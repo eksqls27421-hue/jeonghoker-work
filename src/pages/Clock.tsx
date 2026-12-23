@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { decideFix, loadFixes, loadShifts, punch, saveFix, type Fix, type Rest, type Shift } from "../apiStaff";
 import { say, type Member } from "../api";
 import { Excel } from "../excel";
-import { addDays, dayKey, fmtDay, fromLocal, hm, inCo, nameOf, storeCo, today, toLocal, useApp, whoIs, type App } from "../lib";
+import { addDays, dayKey, fmtDay, fromLocal, hm, inCo, nameOf, storeCo, today, toLocal, useApp, useFresh, whoIs, type App } from "../lib";
 import { monthDays, MonthHead } from "../month";
 import { Fold, Sheet, StorePick } from "../ui";
 
@@ -22,9 +22,9 @@ const useNow = () => { const [n, set] = useState(Date.now()); useEffect(() => { 
 
 /** 홈의 출퇴근 단추. 시각은 휴대폰이 아니라 서버 시계로 적힌다 */
 export function PunchCard({ onDone }: { onDone?: () => void }) {
-  const a = useApp(), now = useNow(), mine = a.stores.filter((s) => a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === s.id)), [l, setL] = useState<Shift[]>(), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [shop, setShop] = useState(mine.length === 1 ? mine[0].id : ""), [sure, setSure] = useState(false), beat = a.tick.notes;
+  const a = useApp(), now = useNow(), mine = a.stores.filter((s) => a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === s.id)), [l, setL] = useState<Shift[]>(), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [shop, setShop] = useState(mine.length === 1 ? mine[0].id : ""), [sure, setSure] = useState(false);
   const load = useCallback(() => loadShifts(addDays(today(), -1), today(), a.me.id).then((x) => { setL(x); setErr(""); }, (e) => setErr(say(e))), [a.me.id]);
-  useEffect(() => { void load(); const f = () => { if (!document.hidden) void load(); }; document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f); }, [load, beat]);
+  useFresh(load);
   if (err) return <section className="punch"><p>출퇴근을 불러오지 못했어요. {err}</p><button onClick={() => void load()}>다시 시도</button></section>; if (!l) return null;
   const cur = l.find((s) => !s.out_at && !s.lost), st = stateOf(cur), done = l.filter((s) => s.day === today() && s.out_at), total = [...done, ...(cur ? [cur] : [])].reduce((t, s) => t + work(s, now), 0), lost = l.find((s) => s.lost && !s.waiting);
   const go = async (act: Parameters<typeof punch>[0], text: string) => { setBusy(true); setSure(false); if (await a.quick(() => punch(act, act === "in" ? shop || null : null), text)) { await load(); onDone?.(); } setBusy(false); };
@@ -39,14 +39,14 @@ export function PunchCard({ onDone }: { onDone?: () => void }) {
 
 /** 달마다의 출퇴근 기록. 점장은 자기 매장, 경리는 담당 회사, 대표·팀장은 모두 */
 export function ClockTab() {
-  const a = useApp(), now = useNow(), wide = watches(a), [day, setDay] = useState(today()), month = day.slice(0, 7), [l, setL] = useState<Shift[]>(), [fixes, setFixes] = useState<Fix[]>([]), [err, setErr] = useState(""), [open, setOpen] = useState<Partial<Shift> | null>(null), [spot, setSpot] = useState(""), beat = a.tick.notes;
+  const a = useApp(), now = useNow(), wide = watches(a), [day, setDay] = useState(today()), month = day.slice(0, 7), [l, setL] = useState<Shift[]>(), [fixes, setFixes] = useState<Fix[]>([]), [err, setErr] = useState(""), [open, setOpen] = useState<Partial<Shift> | null>(null), [spot, setSpot] = useState("");
   const load = useCallback(async () => {
     const days = monthDays(month + "-01").filter((d) => d.startsWith(month)), parts: [string, string][] = []; for (let i = 0; i < days.length; i += wide ? 5 : 31) parts.push([days[i], days[Math.min(days.length, i + (wide ? 5 : 31)) - 1]]);
     // 어제 저녁에 출근해 아직 일하는 사람도 ‘지금’에 보이게 달의 첫날에는 전날도 읽는다
     if (days[0] === today()) parts.unshift([addDays(days[0], -1), addDays(days[0], -1)]);
     try { const [s, f] = await Promise.all([Promise.all(parts.map(([x, y]) => loadShifts(x, y))), loadFixes(days[0], days.at(-1)!)]); setL(s.flat().sort((x, y) => y.in_at.localeCompare(x.in_at))); setFixes(f); setErr(""); } catch (e) { setErr(say(e)); }
   }, [month, wide]);
-  useEffect(() => { setL(undefined); }, [month]); useEffect(() => { void load(); }, [load, beat]);
+  useEffect(() => { setL(undefined); }, [month]); useFresh(load);
   const cosOf = (m: string) => [...a.memberStores.filter((x) => x.member_id === m).map((x) => storeCo(a, x.store_id)), ...a.memberCompanies.filter((x) => x.member_id === m).map((x) => x.company_id)];
   const near = (x: { member_id: string; store_id: string | null }) => x.member_id === a.me.id || ((x.store_id ? inCo(a, storeCo(a, x.store_id)) : !a.co || cosOf(x.member_id).includes(a.co)) && (!spot || (spot.startsWith("co:") ? !x.store_id && cosOf(x.member_id).includes(spot.slice(3)) : x.store_id === spot)));
   const all = (l ?? []).filter(near), rows = all.filter((s) => s.day.startsWith(month)), mine = rows.filter((s) => s.member_id === a.me.id), others = [...new Set(rows.filter((s) => s.member_id !== a.me.id).map((s) => s.member_id))].sort((x, y) => whoIs(a, x).localeCompare(whoIs(a, y))), asks = fixes.filter((f) => f.may_decide && near(f)), isNow = month === today().slice(0, 7);
