@@ -38,7 +38,7 @@ select pg_temp.api(); select pg_temp.is('모두 사라지면 반영 안 함',(se
 reset role; select pg_temp.is('그대로 남음',(select count(*) from public.trial_visits where list_id='L1'),3::bigint); select pg_temp.is('실패 알림 없음',pg_temp.sent(),'');
 -- 보는 사람
 select pg_temp.be('마1'); select pg_temp.is('정호커 마케터',(select string_agg(name||booked||visited||noshow,',') from public.trial_summary()),'대목 2차301'); select pg_temp.be('마2'); select pg_temp.is('위펀 마케터',(select string_agg(name,',') from public.trial_summary()),'거래처식당');
-select pg_temp.be('알바'); select pg_temp.is('알바는 자기 매장 방문',(select count(*) from public.trial_visits),3::bigint); select pg_temp.be('타점주'); select pg_temp.is('다른 매장 체험단 안 보임',(select count(*) from public.trial_visits),0::bigint); select pg_temp.be('디'); select pg_temp.is('디자이너는 담당 회사 촬영 일정 봄',(select count(*) from public.trial_lists),1::bigint);
+select pg_temp.be('알바'); select pg_temp.is('알바는 자기 매장 방문',(select count(*) from public.trial_visits),3::bigint); select pg_temp.be('타점주'); select pg_temp.is('다른 매장 체험단 안 보임',(select count(*) from public.trial_visits),0::bigint); select pg_temp.be('디'); select pg_temp.is('디자이너는 먹스타·체험단을 안 봄',(select count(*) from public.trial_lists),0::bigint);
 select pg_temp.no('직접 고치기 불가','update public.trial_visits set name=''x'''); select pg_temp.no('로그인한 사람도 열쇠로 못 보냄','select public.push_trials((select v from k),''[{}]'')');
 -- 목록에서 빠지면 끝난 것으로
 select pg_temp.api(); select public.push_trials((select v from k),jsonb_build_array(pg_temp.lst('L1','대목 2차',null))); reset role; select pg_temp.is('빠진 목록은 끝남',(select string_agg(active::text,',' order by id) from public.trial_lists),'true,false');

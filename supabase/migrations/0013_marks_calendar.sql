@@ -132,14 +132,6 @@ create function public.my_books(p_days date[]) returns table(store_id uuid,day d
 select b.store_id,b.day,b.kind,jsonb_build_object('asof',b.data->'asof','rows',(select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('t',x->'t','p',x->'p','n',private.no_phone(x->>'n'),'seat',x->'seat','src',x->'src','q',private.no_phone(x->>'q'))) order by i),'[]') from jsonb_array_elements(b.data->'rows') with ordinality y(x,i))),b.updated_by,b.updated_at
 from public.boards b where b.kind='book' and b.day=any(p_days) and private.book_masked() and exists(select 1 from public.member_stores c where c.member_id=auth.uid() and c.store_id=b.store_id) $$;
 
--- ── 디자이너도 담당 회사의 촬영 일정을 본다 (비용과 내용은 빼고) ──
-create or replace function private.sees_trial(p_company text,p_store uuid) returns boolean language sql stable security definer set search_path='' as $$
-select exists(select 1 from private.me() m where (m.r).see_all or (((m.r).see_company or (m.r).see_design) and exists(select 1 from public.member_companies c where c.member_id=m.id and c.company_id=p_company))
-  or ((m.r).side='store' and exists(select 1 from public.member_stores c where c.member_id=m.id and c.store_id=p_store))) $$;
-create function public.shoots(p_from date,p_to date) returns table(id bigint,title text,kind text,company_id text,store_id uuid,visit_at timestamptz,status smallint) language sql stable security definer set search_path='' as $$
-select t.id,t.title,t.kind,t.company_id,t.store_id,t.visit_at,t.status::smallint from public.tasks t where (t.visit_at at time zone 'Asia/Seoul')::date between p_from and p_to
-  and exists(select 1 from private.me() m join public.member_companies c on c.member_id=m.id where (m.r).see_design and c.company_id=t.company_id) order by t.visit_at $$;
-
 -- ── 함께 쓰는 달력: 미팅, 회의, 손익 보고일 ──────────────────
 create table public.events(
   id bigint generated always as identity primary key, kind text not null check (kind in ('meeting','conference','pnl','etc')), title text not null check (char_length(title) between 1 and 80),
@@ -201,8 +193,8 @@ select cron.schedule('events-tomorrow','0 9 * * *',$$select private.remind_event
 
 revoke execute on function private.book_masked, private.no_phone, private.in_event, private.event_on, private.event_people, private.event_line, private.remind_events from public, anon, authenticated;
 grant execute on function private.book_masked, private.in_event to authenticated;
-revoke execute on function public.my_books, public.shoots, public.save_event, public.drop_event from public, anon, authenticated;
-grant execute on function public.my_books, public.shoots, public.save_event, public.drop_event to authenticated;
+revoke execute on function public.my_books, public.save_event, public.drop_event from public, anon, authenticated;
+grant execute on function public.my_books, public.save_event, public.drop_event to authenticated;
 alter publication supabase_realtime add table public.events;
 
 -- ── @·# 지시와 요청 ────────────────────────────────────────
