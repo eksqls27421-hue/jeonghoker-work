@@ -65,8 +65,10 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   if (base === undefined) return <p className="empty center">{err ? <>{err} <button onClick={() => void reloadAll()}>다시 시도</button></> : "불러오는 중"}</p>;
   if (!app) return <WaitingPage again={reloadAll} />;
   const r = app.role, cos = r.side === "hq" ? myCompanies(app) : [], unread = tasks.reduce((n, t) => n + t.unread, 0) + rooms.reduce((n, x) => n + (x.muted ? 0 : x.unread), 0), stuck = r.see_paid ? waiting.filter((w) => w.status === 0 && inCo(app, w.company_id)).length : waiting.filter((w) => w.status === 2 && w.created_by === app.me.id).length;
+  // 마케터와 디자이너는 업무와 디자인을 앞에 둔다
+  const first = r.side === "hq" && !r.see_all && !r.see_paid;
   // 휴대폰에서는 앞의 네 개가 아래에 보이고 나머지는 ‘더보기’에 들어간다
-  const nav = [["", "오늘"], ["chat", "대화"], r.see_design && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.see_all || r.see_company || (r.side === "store" && r.chat_st)) && ["shops", "지점"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
+  const nav = [["", "오늘"], ["chat", "대화"], first && ["tasks", "업무"], (r.see_design || (first && r.can_art)) && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.see_all || r.see_company || (r.side === "store" && r.chat_st)) && ["shops", "지점"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && !first && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && !first && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
   const want = page === "spend" ? "pay" : page, at = want === "me" || nav.some(([k]) => k === want) ? want : "", cur = tasks.find((t) => t.id === openId);
   return (
     <AppCtx.Provider value={app}>
@@ -92,4 +94,6 @@ function Toast({ text }: { text: string }) {
   useEffect(() => { const e = ref.current!; if (e.matches(":popover-open")) e.hidePopover(); e.showPopover(); }, [text]);
   return <div ref={ref} popover="manual" className="toast" role="status">{text}</div>;
 }
-createRoot(document.getElementById("root")!).render(<StrictMode><Root /></StrictMode>);
+/** 정식으로 열 때 false로 바꾸면 맨 위 띠가 사라진다 */
+const TESTING = true;
+createRoot(document.getElementById("root")!).render(<StrictMode>{TESTING && <p className="band">테스트 중입니다</p>}<Root /></StrictMode>);
