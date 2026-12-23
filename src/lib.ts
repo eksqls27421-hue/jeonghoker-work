@@ -53,7 +53,7 @@ export const APPS: [string, string][] = [["d_baemin", "배달의민족"], ["d_co
 export const VIA: [string, string][] = [["naver", "네이버"], ["catch", "캐치테이블"], ["phone", "전화"], ["etc", "그 밖"]];
 /** 예약: 경로별 건수는 t_naver(오늘), n_naver(내일)처럼, 합계는 bookToday·bookNext에 */
 export const BOOKS = [{ pre: "t_", sum: "bookToday", people: "bookTodayPeople", name: "오늘 예약" }, { pre: "n_", sum: "bookNext", people: "bookNextPeople", name: "내일 예약" }];
-export const NUMBERS = ["pos", "delivery", ...APPS.map(([k]) => k), ...TIMES.map(([k]) => k), ...BOOKS.flatMap((b) => [b.sum, b.people, ...VIA.map(([k]) => b.pre + k)])];
+export const NUMBERS = ["card", "cash", "delivery", ...APPS.map(([k]) => k), ...TIMES.map(([k]) => k), ...BOOKS.flatMap((b) => [b.sum, b.people, ...VIA.map(([k]) => b.pre + k)])];
 export const TEXTS: Record<"hall" | "kitchen", [string, string, string][]> = {
   hall: [["voc", "고객 의견(VOC)", "기억에 남는 손님, 칭찬, 불편"], ["ops", "매장 운영", "행사, 단체, 진행 중인 일"], ["menu", "메뉴 판매", "신메뉴, 많이 나간 메뉴"], ["marketing", "마케팅", "이벤트, 체험단, 먹스타"], ["facility", "시설", "고장, 수리, 교체"], ["hr", "근무 인원", "홀 3명, 주방 2명, 파출 1명"]],
   kitchen: [["ops", "주방 운영", "서비스 속도, 라인 상황"], ["facility", "시설·위생", "냉장고, 가스, 라벨링"], ["menu", "메뉴", "신메뉴, 주력 메뉴 판매"], ["todo", "할 일", "내일 준비할 것"], ["hr", "근무 인원", "직원 9명, 파출 1명"]],

@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { checkReport, commentReport, findReport, loadDay, loadReport, myWork, saveReport, type Attached, type Comment, type Item, type Report, type ReportDetail, type ReportRow } from "../api";
 import { addDays, BOOKS, fmtDay, fmtTime, homeDay, inCo, man, NATIONS, nameOf, PART, roleOf, NUMBERS, TEXTS, TIMES, today, useApp, won, writeDay } from "../lib";
-import { BookFields, Bookings, fillNumbers, Overview, QuickNumbers, SalesFields, splitSales, totalSales } from "./Numbers";
+import { BookFields, Bookings, fillNumbers, Overview, QuickNumbers, SalesFields, Diff, splitSales, totalSales } from "./Numbers";
 import { TrendView } from "./Trend";
 import { Attach, Files, Fold, Long, Page, Sheet } from "../ui";
 
-const diff = (now: number | null, was: number | null) => (now === null || !was ? null : Math.round((now / was - 1) * 100));
-const Diff = ({ now, was }: { now: number | null; was: number | null }) => { const d = diff(now, was); return d === null ? null : <span className={d < 0 ? "down" : "up"}>지난주보다 {d > 0 ? "+" : ""}{d}%</span>; };
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 
 export function Reports({ reportId }: { reportId?: string }) {
@@ -53,7 +51,7 @@ function ReportSheet({ id, onClose, onChanged }: { id: number; onClose: () => vo
   const x = d.report, v = x.detail, store = a.stores.find((s) => s.id === x.store_id)?.name, title = `${store ?? nameOf(a, x.author)} ${PART[x.part]} 보고`, mine = x.author === a.me.id, mayEdit = x.part !== "work" && a.role.can_report && (mine || a.role.can_invite_store), ok = d.checks.includes(a.me.id);
   if (edit) return <ReportForm store={x.store_id!} part={x.part as "hall" | "kitchen"} day={x.day} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void load(); onChanged(); }} />;
   const nations = NATIONS.filter(([k]) => v.foreign?.[k]).map(([k, n]) => `${n} ${v.foreign![k]}팀`).join(", "), cut = splitSales(x.sales, v);
-  const facts: [string, React.ReactNode][] = x.part === "work" ? [] : [["매출", x.sales !== null && <><b>{won(x.sales)}</b> {row && <Diff now={x.sales} was={row.last_week} />}</>], ["팀 수", x.teams !== null && `${x.teams}팀`], ["테이블 단가", x.sales && x.teams ? won(Math.round(x.sales / x.teams)) : null], ["포스", cut.pos !== null && won(cut.pos)], ["배달", cut.delivery !== null && <>{won(cut.delivery)}{cut.apps && <small className="off"> {cut.apps}</small>}</>], ...TIMES.map(([k, n]) => [n, num(v[k]) !== null && won(v[k] as number)] as [string, React.ReactNode]),
+  const facts: [string, React.ReactNode][] = x.part === "work" ? [] : [["매출", x.sales !== null && <><b>{won(x.sales)}</b> {row && <Diff now={x.sales} was={row.last_week} />}</>], ["팀 수", x.teams !== null && `${x.teams}팀`], ["테이블 단가", x.sales && x.teams ? won(Math.round(x.sales / x.teams)) : null], ["카드", cut.card !== null && won(cut.card)], ["현금", cut.cash !== null && won(cut.cash)], ["배달", cut.delivery !== null && <>{won(cut.delivery)}{cut.apps && <small className="off"> {cut.apps}</small>}</>], ...TIMES.map(([k, n]) => [n, num(v[k]) !== null && won(v[k] as number)] as [string, React.ReactNode]),
     ["오늘 사입", x.purchase !== null && won(x.purchase)], ["이번 달 매출", x.part === "hall" && row?.month_sales ? won(row.month_sales) : null], ["이번 달 사입", x.part === "kitchen" && row?.month_purchase ? won(row.month_purchase) : null], ["외국인", nations], ...BOOKS.map((b) => [b.name, num(v[b.sum]) !== null && <Bookings d={v} b={b} />] as [string, React.ReactNode])];
   return (
     <Sheet label={title} onClose={onClose}>

@@ -121,3 +121,4 @@ dialog.shoot{width:100vw;height:100dvh;margin:0;background:#101222;color:#fff;ov
 .visits a{margin-left:8px}.visits a+a{margin-left:4px}.steps{display:grid;gap:14px;padding-left:20px;margin:12px 0}
 /* 시험 운영 띠. main.tsx의 TESTING을 끄면 함께 사라진다 */
 :root:has(.band){--band:28px}.band{margin:0;height:28px;line-height:28px;text-align:center;font-size:14px;font-weight:700;background:#23264a;color:#fff}
+.diff{display:block;font-size:13px;white-space:nowrap}.tile .diff{white-space:normal}.rowt b .diff,dd .diff{display:inline}
