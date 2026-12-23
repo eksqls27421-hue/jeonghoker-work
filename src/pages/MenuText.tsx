@@ -10,8 +10,11 @@ const lines = (m: MenuItem) => [`[${m.name}]${m.price !== null ? ` ${m.price.toL
 /** 재료를 적으면 4개 언어 설명을 만들고, 매장이 읽어 보고 확인한다 */
 export function MenuText({ t, saved, reload }: { t: Task; saved: MenuItem[]; reload: () => Promise<void> }) {
   const a = useApp(), [l, setL] = useState(saved), [c, setC] = useState<MenuCheck | null>(null), [ai, setAi] = useState(false), [busy, setBusy] = useState<number>();
-  useEffect(() => { let on = true; loadCheck(t.id).then((x) => on && setC(x), () => { /* 확인 상태를 못 읽으면 고치기 버튼이 안 보일 뿐이다 */ }); void aiOn().then((x) => on && setAi(x)); return () => { on = false; }; }, [t.id]);
-  const dirty = JSON.stringify(l) !== JSON.stringify(saved), full = saved.length > 0 && saved.every((m) => m.desc && LANGS.every(([k]) => m[k]?.name && m[k]?.desc)), fix = !!c?.fix;
+  // 저장하거나 다른 사람이 고치면 새 내용과 확인 상태를 다시 읽는다
+  const key = JSON.stringify(saved);
+  useEffect(() => { let on = true; setL(JSON.parse(key) as MenuItem[]); loadCheck(t.id).then((x) => on && setC(x), () => { /* 확인 상태를 못 읽으면 고치기 버튼이 안 보일 뿐이다 */ }); return () => { on = false; }; }, [t.id, key]);
+  useEffect(() => { let on = true; void aiOn().then((x) => on && setAi(x)); return () => { on = false; }; }, []);
+  const dirty = JSON.stringify(l) !== key, full = saved.length > 0 && saved.every((m) => m.desc && LANGS.every(([k]) => m[k]?.name && m[k]?.desc)), fix = !!c?.fix;
   const put = (i: number, p: Partial<MenuItem>) => setL((x) => x.map((m, j) => (j === i ? { ...m, ...p } : m)));
   const write = async (i: number) => { setBusy(i); await a.quick(async () => put(i, await describe(t.id, l[i].name, l[i].ing)), "설명을 만들었어요. 읽어 보고 고친 뒤 저장해 주세요."); setBusy(undefined); };
   if (!saved.length && !fix) return null;

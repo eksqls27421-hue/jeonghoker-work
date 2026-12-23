@@ -28,7 +28,7 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
           {judge && <>{t.store_id && <label className="ck"><input type="checkbox" checked={t.shared} onChange={(e) => a.run(() => patchTask(t.id, { shared: e.target.checked }), t.shared ? "매장에 숨겼어요." : "이제 매장에도 보여요.")} />매장에 공개</label>}
             <div className="btns"><button onClick={() => onEdit(d)}>내용 수정</button>{r.see_all && <Remove t={t} onDone={onClose} />}</div></>}
         </Fold>
-        {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <><MenuText key={JSON.stringify(d.brief.items)} t={t} saved={d.brief.items} reload={load} /><SeenBy key={`${fresh}`} t={t} /></>}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
+        {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <><MenuText t={t} saved={d.brief.items} reload={load} /><SeenBy key={`${fresh}`} t={t} /></>}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
         {t.amount !== null && <Fold title="비용" sum={`${won(t.amount)} · ${COST[t.cost_status!]}`}><dl><dt>받는 곳</dt><dd>{t.payee || "미정"}</dd></dl><div className="btns"><PayAction t={t} /></div></Fold>}
         {chans.length > 0 && <Talk t={t} d={d} chans={chans} reload={load} open={t.unread > 0 || store} />}
       </>}
