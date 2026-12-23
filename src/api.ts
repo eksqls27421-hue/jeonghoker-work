@@ -91,6 +91,8 @@ export async function uploadDesign(task: number, file: File) {
   ok(await db.from("design_versions").insert({ task_id: task, path }));
 }
 /** 아직 열어보지 않은 메뉴 변경·특이사항 업무 번호 (디자인과 마케터) */
+/** 디자인 업무마다 고른 제작물 종류 */
+export const loadMakes = async () => Object.fromEntries((ok(await db.from("design_briefs").select("task_id,make:form->>make").not("form->>make", "is", null).order("task_id", { ascending: false })) as { task_id: number; make: string }[]).map((x) => [x.task_id, x.make])) as Record<number, string>;
 export const loadChanges = async () => ok(await db.rpc("unseen_changes")) as number[];
 export type Seen = { member_id: string; seen_at: string | null };
 export const loadSeen = async (p_task: number) => ok(await db.rpc("change_seen", { p_task })) as Seen[];

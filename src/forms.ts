@@ -13,6 +13,9 @@ export const FORMS: Form[] = [
   { id: "hire", name: "공고 요청", photos: [], fields: [
     { k: "part", name: "모집 분야", pick: ["홀", "주방", "홀 / 주방"] }, { k: "rank", name: "직급" }, { k: "job", name: "담당 업무", long: true }, { k: "need", name: "지원 자격", long: true }, { k: "hours", name: "근무 시간" }, { k: "pay", name: "급여" }, { k: "contact", name: "입사 지원 담당자" }] },
 ];
+/** 무엇을 만드는지. 원문 양식에 없는 칸이라 form.make에 따로 담고, 여러 개면 쉼표로 잇는다 */
+export const MAKES = ["메뉴판", "POP", "티오더", "배너", "포스터", "SNS 이미지"];
+export const makesOf = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 export type Answers = Record<string, string>;
 const COLS = ["used_for", "size", "copy"] as const;
 export const formOf = (id?: string) => FORMS.find((f) => f.id === id) ?? FORMS[1];
@@ -20,7 +23,7 @@ export const answersOf = (b: Brief | null | undefined): Answers => ({ ...b?.form
 /** 저장할 모양으로 나눈다. 다른 양식의 답은 버린다 */
 export function split(id: string, v: Answers) {
   const has = (k: string) => (formOf(id).fields.some((f) => f.k === k) ? (v[k] ?? "").trim() : "");
-  return { brief: Object.fromEntries(COLS.map((k) => [k, k === "copy" ? has(k) : has(k).slice(0, 200)])), form: { type: id, ...Object.fromEntries(formOf(id).fields.filter((f) => !COLS.includes(f.k as never) && has(f.k)).map((f) => [f.k, has(f.k)])) } as Answers };
+  return { brief: Object.fromEntries(COLS.map((k) => [k, k === "copy" ? has(k) : has(k).slice(0, 200)])), form: { type: id, ...(id !== "hire" && makesOf(v.make).length && { make: makesOf(v.make).join(", ").slice(0, 200) }), ...Object.fromEntries(formOf(id).fields.filter((f) => !COLS.includes(f.k as never) && has(f.k)).map((f) => [f.k, has(f.k)])) } as Answers };
 }
 /** 제목을 비워두면 양식에서 짧게 만든다 */
 export function titleOf(id: string, v: Answers) {
@@ -32,6 +35,7 @@ export function titleOf(id: string, v: Answers) {
 export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.ing && `재료 ${m.ing}`].filter(Boolean).join(" / ");
 export function textOf(id: string, shop: string, v: Answers, photos: Record<Slot, number>, items: MenuItem[] = []) {
   const f = formOf(id), out = [`[${f.name}]`, `매장명: ${shop}`];
+  if (v.make && id !== "hire") out.push(`제작물 종류: ${v.make}`);
   for (const x of f.fields) { const a = (v[x.k] ?? "").trim(); if (a || !x.optional) out.push(`${x.name}:${a.includes("\n") ? "\n" : " "}${a}`); }
   if (items.length) out.push("메뉴별:", ...items.map((m) => `- ${itemText(m)}`));
   for (const p of f.photos) if (photos[p.slot]) out.push(`${p.name}: ${photos[p.slot]}장`);
@@ -42,11 +46,12 @@ const flat = (s: string) => s.replace(/\([^)]*\)/g, "").replace(/[\s*·•▶■
 const LABELS = FORMS.flatMap((f) => [...f.fields.map((x) => ({ f: f.id, k: x.k, key: flat(x.name) })), ...f.photos.map((p) => ({ f: f.id, k: "", key: flat(p.name) }))]);
 /** 카톡으로 받은 양식 글을 칸으로 나눈다. ‘항목: 내용’ 줄을 찾고, 항목이 없는 줄은 앞 항목에 붙인다 */
 export function readForm(text: string): { id: string; v: Answers; shop: string } | null {
-  const v: Record<string, Answers> = {}, hit: Record<string, number> = {}; let at: { f: string; k: string }[] = [], shop = "";
+  const v: Record<string, Answers> = {}, hit: Record<string, number> = {}; let at: { f: string; k: string }[] = [], shop = "", make = "";
   for (const raw of text.replace(/\r/g, "").split("\n")) {
     const line = raw.trim(); if (/^[-=_─]{4,}$/.test(line)) { at = []; continue; }
     // 이름 안에 괄호와 쌍점이 있을 수 있어, 괄호를 건너뛴 첫 쌍점에서 나눈다
     const m = line.match(/^((?:[^:：(]|\([^)]*\))+)[:：]\s*(.*)$/), key = m ? flat(m[1]) : "";
+    if (key === "제작물종류") { at = []; make = m![2].trim(); continue; }
     if (key === "매장명" || key === "매장") { shop = m![2]; at = []; continue; }
     const l = key ? LABELS.filter((x) => x.key === key) : [];
     if (l.length) { at = l; for (const x of l) { hit[x.f] = (hit[x.f] ?? 0) + 1; if (x.k) (v[x.f] ??= {})[x.k] = m![2].trim(); } }
@@ -55,7 +60,9 @@ export function readForm(text: string): { id: string; v: Answers; shop: string }
   // 여러 양식이 함께 붙어 있으면 실제로 채워진 것을 고른다
   const full = (id: string) => Object.values(v[id] ?? {}).filter(Boolean).length, id = Object.keys(hit).sort((a, b) => full(b) - full(a) || hit[b] - hit[a])[0];
   if (!id) return null;
-  const a = { ...v[id] };
+  const a: Answers = { ...v[id], ...(make && { make }) };
   for (const f of formOf(id).fields) if (f.pick && a[f.k]) { const x = a[f.k].replace(/\s/g, ""); a[f.k] = [...f.pick].reverse().find((p) => p.replace(/\s/g, "") === x) ?? f.pick.find((p) => x.includes(p.replace(/\s/g, ""))) ?? ""; }
+  // 종류가 안 적혀 있으면 사용 위치에 나온 이름으로 채워 둔다
+  if (!a.make && a.used_for) { const x = a.used_for.replace(/\s/g, "").toUpperCase(), l = MAKES.filter((k) => x.includes(k.replace(/\s/g, "").toUpperCase())); if (l.length) a.make = l.join(", "); }
   return { id, v: a, shop };
 }

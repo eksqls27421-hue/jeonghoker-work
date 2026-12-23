@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { loadDetail, loadSeen, markRead, patchTask, removeTask, saveForm, saveTask, send, uploadDesign, type Channel, type Detail, type MenuItem, type Seen, type Task } from "../api";
 import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, isLate, KIND, manages, myCompanies, nameOf, place, PRIORITY, STATUS, today, useApp, won } from "../lib";
 import { Fold, Long, Picture, Sheet, Tag, useDrop } from "../ui";
-import { answersOf, formOf, FORMS, itemText, readForm, split, textOf, titleOf, type Answers } from "../forms";
+import { answersOf, formOf, FORMS, itemText, MAKES, makesOf, readForm, split, textOf, titleOf, type Answers } from "../forms";
 import { sendOut, storeIn } from "../boards";
 import { MenuText } from "./MenuText";
 import { PayAction } from "./More";
@@ -56,7 +56,7 @@ function Art({ t, d, judge }: { t: Task; d: Detail; judge: boolean }) {
   return (
     <div className={over ? "dropzone over" : "dropzone"} {...drop}><Fold title="디자인" sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : "아직 시안 없음"} open={t.status < 3}>
       {v && <Picture path={v.path} alt={`${v.no}차 시안`} big />}
-      <h3 className="formname">{form.name}</h3>
+      <h3 className="formname">{form.name}{makesOf(ans.make).map((x) => <em key={x} className="tag">{x}</em>)}</h3>
       <dl><dt>매장명</dt><dd>{place(a, t)}</dd>{form.fields.filter((q) => !q.optional || ans[q.k]).map((q) => <div key={q.k} className="dlrow"><dt>{q.name}</dt><dd>{ans[q.k] ? <Long text={ans[q.k]} /> : "미정"}</dd></div>)}{d.brief?.items.length ? <><dt>메뉴별</dt><dd>{d.brief.items.map((m, i) => <p key={i}>{itemText(m)}</p>)}</dd></> : null}</dl>
       <div className="btns"><button onClick={async () => { let m = ""; if (await a.quick(async () => { m = await sendOut(textOf(form.id, place(a, t), ans, { food: count("food"), ref: count("ref") }, d.brief?.items)); }) && m) await a.quick(async () => {}, m); }}>양식대로 카톡에 보내기</button></div>
       <div className="btns">{judge && t.status === 2 && <><button className="main" onClick={() => a.run(() => patchTask(t.id, { status: 3 }), "시안을 확정했어요.")}>이 시안으로 확정</button><button onClick={() => a.run(() => patchTask(t.id, { status: 1 }), "작업 중으로 돌렸어요. 대화에 고칠 점을 남겨주세요.")}>수정 요청</button></>}
@@ -149,6 +149,7 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
         {design && <>
           <div className="wide chips" role="group" aria-label="양식">{FORMS.map((x) => <button type="button" key={x.id} aria-pressed={x.id === fid} onClick={() => pickForm(x.id)}>{x.name}</button>)}<button type="button" aria-expanded={paste !== null} onClick={() => setPaste(paste === null ? "" : null)}>＋ 받은 양식 붙여넣기</button></div>
           {paste !== null && <div className="wide pastebox"><textarea rows={6} aria-label="받은 양식" placeholder="카톡으로 받은 양식 글을 그대로 붙여넣으세요" value={paste} onChange={(e) => setPaste(e.target.value)} /><button type="button" className="main" disabled={!paste.trim()} onClick={fill}>칸에 채우기</button></div>}
+          {fid !== "hire" && <Makes value={ask.make} onChange={(make) => setAsk({ ...ask, make })} />}
           {form.fields.map((q) => <label key={q.k} className={q.long ? "wide" : ""}>{q.name}{q.optional && " (선택)"}{q.pick ? <select value={ask[q.k] ?? ""} onChange={put(q.k)}><option value="">골라주세요</option>{q.pick.map((x) => <option key={x}>{x}</option>)}</select> : q.long ? <textarea rows={2} maxLength={3000} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} /> : <input maxLength={200} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} />}</label>)}
           {fid === "menu" && <Items list={items} onChange={setItems} />}
           {!edit && form.photos.map((x) => <PendingPhotos key={x.slot} slot={x.slot} name={x.name + (x.optional ? " (선택)" : "")} all={pics} onChange={setPics} />)}</>}
@@ -158,4 +159,16 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
         <button className="main wide" disabled={busy}>{busy ? (pics.length ? "사진 올리는 중" : "저장하는 중") : edit ? "저장" : store ? "요청 보내기" : "추가하기"}</button>
       </form></Sheet>
   );
+}
+
+/** 제작물 종류. 여러 개 고를 수 있고, 목록에 없으면 직접 적는다 */
+function Makes({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
+  const l = makesOf(value), etc = l.filter((x) => !MAKES.includes(x)).join(" "), [open, setOpen] = useState(false), on = open || !!etc;
+  const put = (known: string[], other: string) => onChange([...MAKES.filter((x) => known.includes(x)), other].filter(Boolean).join(", "));
+  return <fieldset className="makes"><legend>제작물 종류 (여러 개 가능)</legend><div className="chips">{MAKES.map((x) => <button type="button" key={x} aria-pressed={l.includes(x)} onClick={() => put(l.includes(x) ? l.filter((y) => y !== x) : [...l, x], etc)}>{x}</button>)}<button type="button" aria-pressed={on} onClick={() => { setOpen(!on); if (on) put(l, ""); }}>기타</button></div>
+    {on && <Other value={etc} onChange={(v) => put(l, v)} />}</fieldset>;
+}
+function Other({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  return <input aria-label="기타 제작물" placeholder="예: 쿠폰, 명함" maxLength={40} value={v} onChange={(e) => { setV(e.target.value); onChange(e.target.value.replace(/,/g, " ").trim()); }} />;
 }
