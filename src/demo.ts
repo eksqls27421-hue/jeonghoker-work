@@ -2,8 +2,9 @@
 // 서버 대신 이 파일이 답하므로 여기서 보이는 것은 어디에도 저장되지 않고 알림도 나가지 않는다.
 import type { Board, Company, Expense, Member, MenuItem, Post, ReportDetail, Role, Room, Sky, Store, Task, Trial, Visit, VocPost } from "./api";
 import type { Book, Review, Row, Voc } from "./boards";
-import { addDays, dayKey, today, weekday } from "./lib";
+import { addDays, today, weekday } from "./lib";
 import { DEMO_ID, DEMO_NO } from "./demoMode";
+import { staffWorld } from "./demoStaff";
 
 type Any = Record<string, unknown>;
 const T0 = today(), at = (d: number, hm: string) => new Date(`${addDays(T0, d)}T${hm}:00+09:00`).toISOString(), ago = (min: number) => new Date(Date.now() - min * 6e4).toISOString();
@@ -14,10 +15,10 @@ const pick = <X,>(l: X[], s: string) => l[Math.floor(rnd(s) * l.length)];
 const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 // ── 조직 ─────────────────────────────────────────────
-const role = (id: string, name: string, side: "hq" | "store", rank: number, on: string) => Object.assign(Object.fromEntries(["see_all", "see_company", "see_design", "see_paid", "visits_only", "can_memo", "can_art", "can_cost", "can_pay", "can_draw", "can_create", "chat_in", "chat_st", "chat_pay", "can_invite_store", "can_report", "see_report", "can_staff", "can_approve"].map((k) => [k, on.split(" ").includes(k)])), { id, name, side, rank }) as unknown as Role;
+const role = (id: string, name: string, side: "hq" | "store", rank: number, on: string) => Object.assign(Object.fromEntries(["see_all", "see_company", "see_design", "see_paid", "visits_only", "can_memo", "can_art", "can_cost", "can_pay", "can_draw", "can_create", "chat_in", "chat_st", "chat_pay", "can_invite_store", "can_report", "see_report", "can_staff", "can_approve", "see_sick", "see_private"].map((k) => [k, on.split(" ").includes(k)])), { id, name, side, rank }) as unknown as Role;
 const BOSS = "see_all can_memo can_art can_cost can_pay can_draw can_create chat_in chat_st chat_pay see_report", SHOP = "can_art can_create chat_st can_report";
-const roles = [role("ceo", "대표", "hq", 1, BOSS + " can_approve"), role("lead", "팀장", "hq", 2, BOSS), role("marketer", "마케터", "hq", 3, "see_company can_memo can_art can_cost can_draw can_create chat_in chat_st chat_pay see_report"), role("designer", "디자인", "hq", 4, "see_design can_memo can_art can_draw can_create chat_in chat_st"), role("accountant", "경리", "hq", 5, "see_paid can_cost can_pay chat_pay see_report"),
-  role("owner", "점주", "store", 1, SHOP + " can_invite_store"), role("manager", "점장", "store", 2, SHOP + " can_invite_store can_staff"), role("submanager", "매니저", "store", 3, SHOP), role("captain", "캡틴", "store", 4, SHOP), role("staff", "직원", "store", 5, "chat_st"), role("parttime", "알바", "store", 6, "visits_only")];
+const roles = [role("ceo", "대표", "hq", 1, BOSS + " can_approve see_sick"), role("lead", "팀장", "hq", 2, BOSS + " see_sick"), role("marketer", "마케터", "hq", 3, "see_company can_memo can_art can_cost can_draw can_create chat_in chat_st chat_pay see_report"), role("designer", "디자인", "hq", 4, "see_design can_memo can_art can_draw can_create chat_in chat_st"), role("accountant", "경리", "hq", 5, "see_paid can_cost can_pay chat_pay see_report see_sick see_private"),
+  role("owner", "점주", "store", 1, SHOP + " can_invite_store"), role("manager", "점장", "store", 2, SHOP + " can_invite_store can_staff see_sick"), role("submanager", "매니저", "store", 3, SHOP), role("captain", "캡틴", "store", 4, SHOP), role("staff", "직원", "store", 5, "chat_st"), role("parttime", "알바", "store", 6, "visits_only")];
 const companies: Company[] = [["jhk", "정호커"], ["schedule", "스케줄"], ["wefun", "위펀"]].map(([id, name], i) => ({ id, name, sort: i + 1 }));
 /** 매장, 회사, 하루 매출 기준(만원) */
 const SHOPS: [string, string, number][] = [["스케줄 성수", "schedule", 900], ["스케줄 합정", "schedule", 520], ["스케줄 동탄", "schedule", 610], ["더기와 합정", "jhk", 430], ["더기와 압구정", "jhk", 560], ["샤브인서울 합정", "jhk", 380], ["샤브인서울 신용산", "jhk", 410], ["해정집", "jhk", 350], ["대목", "jhk", 290], ["우나 용산", "jhk", 330], ["우나 마곡", "jhk", 300], ["공감 홍대", "jhk", 240], ["공감 합정", "jhk", 260]];
@@ -48,6 +49,8 @@ const jobs: Job[] = [
   { id: 3, kind: "design", company_id: "jhk", store_id: S("더기와 압구정"), title: "점심 특선 메뉴판", status: 1, assignee: P.ds, created_by: P.mk, due: addDays(T0, 3), shared: true, brief: { used_for: "테이블 메뉴판", size: "A4 양면", copy: "점심 특선 11:30~15:00", form: { type: "design", make: "메뉴판", goal: "점심 손님 늘리기", point: "점심에만 되는 가격" } }, arts: [[poster("점심 특선", "11:30 ~ 15:00", "🍱", "#2f6b57"), P.ds]] },
   { id: 4, kind: "design", company_id: "jhk", store_id: S("샤브인서울 합정"), title: "티오더 첫 화면 이미지", status: 1, assignee: P.ds, created_by: P.mk, due: addDays(T0, 5), brief: { used_for: "티오더 첫 화면", size: "1280×800", copy: "따뜻한 샤브 한 상", form: { type: "design", make: "티오더", goal: "세트 메뉴 추천", point: "2인 세트" } } },
   { id: 5, kind: "design", company_id: "jhk", store_id: S("공감 홍대"), title: "연말 단체 예약 배너", status: 3, assignee: P.ds, created_by: P.mk, due: addDays(T0, -1), shared: true, amount: 88000, payee: "예시인쇄소", cost_status: 1, brief: { used_for: "입간판", size: "600×1800mm", copy: "연말 모임 예약 받아요", form: { type: "design", make: "배너", goal: "단체 예약", point: "10인 이상 룸" } }, arts: [[poster("연말 모임", "10인 이상 룸 예약", "🍻", "#4d3b8f"), P.ds]] },
+  { id: 20, kind: "design", company_id: "jhk", store_id: HOME, title: "촬영: 버섯전골, 창가 자리", status: 0, created_by: boss(HOME), shared: true, brief: { used_for: "", size: "", copy: "", form: { type: "shoot", make: "메뉴판, 티오더", what: "버섯전골, 창가 자리", tell: "김이 올라오는 모습이 보이면 좋겠어요." } }, photos: [["ref", dish("🍲", "#d8c4b0"), "이런 느낌"]] },
+  { id: 21, kind: "design", company_id: "jhk", store_id: S("우나 용산"), title: "촬영: 연어덮밥", status: 1, assignee: P.ds, created_by: boss(S("우나 용산")), visit_at: at(1, "15:30"), shared: true, brief: { used_for: "", size: "", copy: "", form: { type: "shoot", make: "메뉴판", what: "연어덮밥", tell: "" } }, photos: [["food", dish("🍣", "#d9e6ea"), "연어덮밥"]] },
   { id: 6, kind: "influencer", company_id: "schedule", store_id: S("스케줄 성수"), title: "디저트 먹스타 촬영", status: 1, priority: 1, assignee: P.mk, created_by: P.mk, visit_at: at(0, "15:00"), due: T0, shared: true, amount: 300000, payee: "예시 크리에이터 A", cost_status: 0, memo: "창가 자리, 시그니처 음료 2종 촬영.", talk: [["pay", P.mk, "촬영비 30만원 승인 부탁드려요.", 130], ["st", boss(S("스케줄 성수")), "창가 자리 비워둘게요.", 80]] },
   { id: 7, kind: "influencer", company_id: "jhk", store_id: HOME, title: "국밥 릴스 촬영", status: 1, assignee: P.mk, created_by: P.mk, visit_at: at(1, "14:00"), due: addDays(T0, 1), shared: true, amount: 200000, payee: "예시 크리에이터 B", cost_status: 1 },
   { id: 8, kind: "trial", company_id: "jhk", store_id: S("더기와 합정"), title: "샤오홍슈 체험단 10팀 모집", status: 1, assignee: P.mk, created_by: P.mk, due: addDays(T0, 6), shared: true },
@@ -69,14 +72,14 @@ const names = (r: Partial<Room> & { id: string; kind: Room["kind"] }) => ({ name
 const notice = uid(500), hq = uid(501), jhk = uid(502), sch = uid(503), group = uid(504), dm = uid(505), shop = (i: number) => uid(520 + i);
 const SAY: Record<string, [string, string, number, Any?][]> = {
   [notice]: [[P.ceo, "연말 영업시간 안내드려요. 12월 31일은 전 매장 밤 10시에 마감합니다.", 1500, { reactions: [{ member_id: P.lead, emoji: "👍" }, { member_id: P.mk, emoji: "👍" }] }], [P.lead, "난방기 주변에 물건을 두지 않았는지 마감 때 꼭 확인해 주세요.", 160]],
-  [hq]: [[P.lead, "오늘 매출은 비 때문에 점심이 약했어요.", 300], [P.mk, "저녁 예약은 지난주보다 많아요. 단체가 세 팀 있어요.", 280], [P.ceo, "좋아요. 단체 손님 자리 미리 봐주세요.", 60]],
+  [hq]: [[P.lead, "오늘 매출은 비 때문에 점심이 약했어요.", 300], [P.mk, "저녁 예약은 지난주보다 많아요. 단체가 세 팀 있어요.", 280], [P.ceo, "@이가온 단체 손님 자리 미리 봐주세요. @디자인 메뉴판도 확인 부탁해요.", 60]],
   [jhk]: [[P.mk, "해정집 버섯전골 POP 이번 주 안에 필요해요.", 400], [P.ds, "2번 시안까지 올려뒀어요.", 50, { file_path: poster("뜨끈한 겨울", "버섯전골 32,000원", "🍲", "#37508a"), file_name: "버섯전골 시안.jpg", is_image: true }]],
   [sch]: [[P.mk2, "성수점 트리 앞자리 사진이 반응이 좋아요.", 700]],
-  [group]: [[P.mk, "이번 주 촬영 일정이에요. 오늘 성수 15시, 내일 해정집 14시.", 220], [P.ds, "내일 해정집은 저도 같이 갈게요.", 200]],
+  [group]: [[P.mk, "이번 주 촬영 일정이에요. 오늘 성수 15시, 내일 해정집 14시.", 220], [P.ds, "@마케터 내일 우나 용산 촬영은 저도 같이 갈게요.", 200]],
   [dm]: [[P.mk, "메뉴판 문구 확인 부탁드려요.", 95], [P.ds, "네, 오후에 볼게요.", 90]],
 };
 stores.forEach((s, i) => { SAY[shop(i)] = [[boss(s.id), pick(["오늘 단체 손님이 두 팀 있어요.", "제빙기 점검 받았어요. 이상 없대요.", "신메뉴 찾는 손님이 많아요."], "a" + i), 260 + i * 37], ...(i % 3 ? [] : [[P.mk, "네, 확인했어요. 사진도 부탁드려요.", 120 + i * 11] as [string, string, number]])]; });
-SAY[shop(stores.findIndex((s) => s.id === HOME))] = [[boss(HOME), "버섯전골 첫날 반응이 좋아요. 12그릇 나갔어요.", 210], [P.mk, "좋네요. 사진 몇 장 올려주실 수 있을까요?", 180], [boss(HOME), "네, 방금 찍은 거예요.", 40, { file_path: dish("🍲", "#e8d3bf"), file_name: "버섯전골.jpg", is_image: true, reactions: [{ member_id: P.mk, emoji: "😍" }] }]];
+SAY[shop(stores.findIndex((s) => s.id === HOME))] = [[boss(HOME), "버섯전골 첫날 반응이 좋아요. 12그릇 나갔어요.", 210], [P.mk, "@점장 좋네요. 사진 몇 장 올려주실 수 있을까요? @해정집 모두 고생하셨어요.", 180], [boss(HOME), "네, 방금 찍은 거예요.", 40, { file_path: dish("🍲", "#e8d3bf"), file_name: "버섯전골.jpg", is_image: true, reactions: [{ member_id: P.mk, emoji: "😍" }] }]];
 let postNo = 0;
 const posts = Object.entries(SAY).flatMap(([room_id, l]) => l.map(([author, body, m, x]): Post & { room_id: string } => ({ id: ++postNo, room_id, author, body, file_path: null, file_name: null, is_image: false, deleted: false, created_at: ago(m), edited_at: null, reply_to: null, reply: null, reactions: [], ...x })));
 const allRooms = [names({ id: notice, kind: "notice", name: "전체 공지" }), names({ id: hq, kind: "hq", name: "본사 전체" }), names({ id: jhk, kind: "company", company_id: "jhk" }), names({ id: sch, kind: "company", company_id: "schedule" }), names({ id: group, kind: "group", name: "촬영팀", created_by: P.mk }), names({ id: dm, kind: "dm" }), ...stores.map((s, i) => names({ id: shop(i), kind: "store", company_id: s.company_id, store_id: s.id }))];
@@ -147,6 +150,7 @@ function world(roleId: string) {
   const seat = (x: (typeof allRooms)[number]): string[] => x.kind === "notice" ? members.map((m) => m.id) : x.kind === "hq" ? members.filter((m) => roles.find((k) => k.id === m.role_id)!.side === "hq").map((m) => m.id) : x.kind === "group" ? [P.mk, P.ds, P.lead] : x.kind === "dm" ? [P.mk, P.ds] : [P.ceo, P.lead, ...memberCompanies.filter((m) => m.company_id === x.company_id && (x.kind === "company" || m.member_id !== P.acc)).map((m) => m.member_id), ...(x.store_id ? memberStores.filter((m) => m.store_id === x.store_id && m.member_id !== P.part).map((m) => m.member_id) : [])];
   const rooms = allRooms.filter((x) => seat(x).includes(me)).map((x) => { const l = posts.filter((p) => p.room_id === x.id), z = l.at(-1)!; return { ...x, peer: x.kind === "dm" ? seat(x).find((m) => m !== me)! : null, last_body: z.body, last_author: z.author, last_at: z.created_at, last_file: !!z.file_path, last_image: z.is_image, last_deleted: false, unread: Date.now() - +new Date(z.created_at) < 200 * 6e4 && z.author !== me ? 1 : 0 }; }).sort((a, b) => b.last_at.localeCompare(a.last_at));
   const roomIds = new Set(rooms.map((x) => x.id)), reads = reports.filter((x) => (x.part === "work" ? r.see_all || x.author === me || (r.see_company && x.author !== P.ds) : r.can_report || r.see_report ? inShop(x.store_id) : false)), trials = r.see_paid || r.see_design ? [] : lists.filter((l) => inShop(l.store_id));
+  const crew = staffWorld({ me, r, own, cos, members, roles, stores, memberStores, memberCompanies, tasks: shown as Task[], at, ago, rnd, poster, HOME, ids: P, boss });
   const masked = r.side === "store" && !r.can_report;   // 직원·알바는 손님 연락처 없는 예약만
   const tables: Record<string, Any[]> = {
     members, roles, companies, stores: r.side === "store" ? stores.filter((s) => own.includes(s.id)) : stores, member_companies: memberCompanies, member_stores: memberStores,
@@ -160,9 +164,10 @@ function world(roleId: string) {
     boards: boards.filter((b) => inShop(b.store_id) && !r.see_paid && !r.see_design && !(b.kind === "book" && masked) && !(b.kind === "voc" && r.visits_only)) as Any[],
     my_notes: [["todo", "인쇄소에 견적 전화하기", 0, "15:00:00", true], ["todo", "회의 때 물어볼 것 정리", 1, null, false], ["note", "이번 달에 기억할 것\n- 연말 영업시간 다시 확인\n- 새 메뉴 사진은 창가 자리에서", null, null, true], ["note", "읽어볼 글\n겨울 메뉴 플레이팅 모음", null, null, false]].map(([kind, body, d, at, pinned], i) => ({ id: i + 1, kind, body, pinned, done: false, due: d === null ? null : addDays(T0, d as number), at, updated_at: ago(i * 60) })),
     events: events.filter((e) => e.created_by === me || r.see_all || e.everyone || e.people.includes(me) || e.stores.some((s) => own.includes(s)) || (r.side === "hq" && e.companies.some((c) => cos.includes(c)))) as Any[], voc_posts: r.see_paid || r.see_design ? [] : (vocPosts.filter((v) => inShop(v.store_id)) as Any[]), site_logins: r.side === "hq" ? logins.filter((l) => inShop(l.store_id)) : [],
+    shoot_plans: [], finals: [],
     trial_visits: visits.filter((v) => trials.some((l) => l.id === v.list_id)),
     expenses: (r.can_cost || r.can_report ? expenses.filter((e) => (r.side === "store" ? inShop(e.store_id) : cos.includes(e.company_id))) : []) as Any[],
-    room_posts: posts.filter((p) => roomIds.has(p.room_id)) as Any[], room_reads: rooms.map((x) => ({ room_id: x.id, pinned: x.kind === "notice", hidden_at: null })), room_folders: roleId === "marketer" ? [{ id: uid(900), name: "촬영", items: [{ room_id: group }, { room_id: shop(0) }] }] : [],
+    room_posts: posts.filter((p) => roomIds.has(p.room_id)) as Any[], room_reads: rooms.map((x) => ({ room_id: x.id, read_at: x.unread ? ago(5000) : ago(0), pinned: x.kind === "notice", hidden_at: null })), room_folders: roleId === "marketer" ? [{ id: uid(900), name: "촬영", items: [{ room_id: group }, { room_id: shop(0) }] }] : [],
   };
   const news = r.see_company || r.see_design ? mine.filter((t) => (job(t.id).brief?.form as Any)?.type === "menu").map((t) => t.id) : [];
   const ap = (kind: string, ref: number, status: number, asked_by: string, m: number, reason: string) => { const t = tasks.find((x) => x.id === ref), q = reports.find((x) => x.id === ref); return { kind, ref, status, asked_by, asked_at: ago(m + 90), decided_at: status ? ago(m) : (null as string | null), reason, store_id: (kind === "report" ? q?.store_id : t?.store_id) as string | null, company_id: t?.company_id ?? null, title: kind === "report" ? `${+String(q?.day).slice(5, 7)}/${+String(q?.day).slice(8)} 홀 보고` : t?.title ?? "" }; };
@@ -186,7 +191,6 @@ function world(roleId: string) {
     react: (p) => { const x = tables.room_posts.find((y) => y.id === p.p_post); if (x) x.reactions = [...(x.reactions as { member_id: string }[]).filter((y) => y.member_id !== me), ...(p.p_emoji ? [{ member_id: me, emoji: p.p_emoji }] : [])]; return null; },
     save_voc: (p) => { const x = tables.voc_posts.find((y) => y.id === p.p_id); if (x) Object.assign(x, { kind: p.p_kind, body: p.p_body, edited_at: ago(0) }); else tables.voc_posts.push({ id: ++no, store_id: p.p_store, day: p.p_day, kind: p.p_kind, author: me, body: p.p_body, created_at: ago(0), edited_at: null }); return null; },
     my_books: (p) => (masked ? boards.filter((b) => b.kind === "book" && inShop(b.store_id) && (p.p_days as string[]).includes(b.day)).map((b) => { const d = b.data as Book; return { ...b, data: { asof: d.asof, rows: d.rows.map(({ tel, ...x }) => (void tel, x)) } }; }) : []),
-    shoots: (p) => (r.see_design ? tasks.filter((t) => t.visit_at && cos.includes(t.company_id) && dayKey(t.visit_at) >= String(p.p_from) && dayKey(t.visit_at) <= String(p.p_to)).map(({ id, title, kind, company_id, store_id, visit_at, status }) => ({ id, title, kind, company_id, store_id, visit_at, status })) : []),
     approval_list: () => approvals.filter((x) => (x.kind === "report" ? reads.some((y) => y.id === x.ref) : shown.some((t) => t.id === x.ref)) && (x.kind !== "cost" || r.can_cost)).map((x) => ({ ...x, reason: r.can_approve || x.asked_by === me || shown.find((t) => x.kind !== "report" && t.id === x.ref)?.assignee === me ? x.reason : "" })),
     ask_approval: (p) => { const i = approvals.findIndex((x) => x.kind === p.p_kind && x.ref === p.p_ref), t = shown.find((x) => x.id === p.p_ref), q = reads.find((x) => x.id === p.p_ref), x = { kind: p.p_kind as string, ref: p.p_ref as number, status: 0, asked_by: me, asked_at: ago(0), decided_at: null as string | null, reason: "", store_id: (p.p_kind === "report" ? q?.store_id : t?.store_id) as string | null, company_id: t?.company_id ?? null, title: p.p_kind === "report" ? "보고" : t?.title ?? "" }; if (i < 0) approvals.push(x); else approvals[i] = x; return null; },
     decide_approval: (p) => { let x = approvals.find((y) => y.kind === p.p_kind && y.ref === p.p_ref); const t = shown.find((y) => y.id === p.p_ref); if (!x) { x = ap(p.p_kind as string, p.p_ref as number, 0, t!.created_by, 60, ""); approvals.push(x); } Object.assign(x, { status: p.p_ok === null ? 0 : p.p_ok ? 1 : 2, decided_at: p.p_ok === null ? null : ago(0), reason: p.p_reason ?? "" }); if (p.p_kind === "cost" && t) t.cost_status = p.p_ok ? 1 : 0; return null; },
@@ -218,7 +222,7 @@ function world(roleId: string) {
     if (method === "PATCH" && (table === "tasks" || table === "task_costs")) { const t = shown.find((x) => `eq.${x.id}` === q.get(table === "tasks" ? "id" : "task_id")); if (!t) return null; Object.assign(t, table === "tasks" ? body : { cost_status: body.status }); return [{ id: t.id, task_id: t.id }]; }
     return null;
   };
-  return { tables, rpc, write };
+  return { tables, rpc: { ...rpc, ...crew.rpc }, write, lists: crew.lists as Record<string, () => Any[]> };
 }
 
 // ── 화면이 보내는 물음에 답하기 ──────────────────────────────
@@ -249,7 +253,7 @@ const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { sta
 export async function answer(r: Request, roleId: string): Promise<Response> {
   now ??= world(roleId); const u = new URL(r.url), rpc = u.pathname.match(/\/rest\/v1\/rpc\/(\w+)$/)?.[1], table = u.pathname.match(/\/rest\/v1\/(\w+)$/)?.[1];
   if (rpc && now.rpc[rpc]) return json(now.rpc[rpc](await r.json().catch(() => ({}))));
-  if (table && r.method === "GET" && now.tables[table]) return json(read(now.tables[table], u.searchParams));
+  if (table && r.method === "GET" && now.tables[table]) return json(read(now.lists[table]?.() ?? now.tables[table], u.searchParams));
   if (table && r.method !== "GET") { const out = now.write(table, r.method, (await r.json().catch(() => ({}))) as Any, u.searchParams); if (out) return json(out, r.method === "POST" ? 201 : 200); }
   if (u.pathname.endsWith("/functions/v1/weather")) return json(Object.fromEntries(((await r.json()) as { days: string[] }).days.map((d) => [d, sky(d)])));
   if (u.pathname.endsWith("/functions/v1/describe") && r.method === "GET") return json({ on: false });

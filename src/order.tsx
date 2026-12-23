@@ -24,6 +24,16 @@ const words = (text: string) => [...text.matchAll(/(?:^|\s)[@#]([^\s@#]+)/g)].ma
 /** "@대목에"처럼 조사가 붙어도 가장 길게 맞는 태그를 찾는다 */
 const find = (tags: Tag[], w: string) => { const hit = tags.filter((t) => w.startsWith(t.key)), top = Math.max(0, ...hit.map((t) => t.key.length)); return top ? hit.filter((t) => t.key.length === top) : tags.filter((t) => t.store && w === pet(t.name)); };
 
+/** 이 글이 나를 불렀는지: 내 이름, 내 직급, 우리 매장, 전 매장. 매장과 직급을 함께 적었으면 그 매장의 그 직급만 */
+export function callsMe(a: App, body: string) {
+  const w = words(body); if (!w.length) return false;
+  const all: Tag[] = [{ key: "전매장", name: "", hint: "", all: true }, ...a.stores.map((s) => ({ key: bare(s.name), name: s.name, hint: "", store: s.id })), ...a.roles.map((r) => ({ key: bare(r.name), name: "", hint: "", role: r.id })), ...a.members.map((m) => ({ key: bare(m.name), name: "", hint: "", who: m.id }))].filter((t) => t.key);
+  const hit = w.flatMap((x) => find(all, x)), at = hit.flatMap((t) => t.store ?? []), every = hit.some((t) => t.all), roles = hit.flatMap((t) => t.role ?? []), who = hit.flatMap((t) => t.who ?? []), store = a.role.side === "store";
+  if (who.includes(a.me.id)) return true;
+  const near = every || a.stores.some((s) => at.includes(s.id) && (store ? a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === s.id) : a.role.see_all || a.memberCompanies.some((c) => c.member_id === a.me.id && c.company_id === s.company_id)));
+  return roles.length ? roles.includes(a.role.id) && (!at.length || near) : !who.length && store && near;
+}
+
 /** 태그를 실제로 보낼 줄로 바꾼다. 매장에 그 직급이 한 명이면 그 사람, 여럿이면 매장 모두에게 */
 function expand(a: App, l: Target[], picked: Tag[], base: Base): To[] {
   const side = (t: Target) => a.roles.find((r) => r.id === t.role_id)!.side, shops = myStores(a), ids = shops.map((s) => s.id), own = a.role.side === "store" ? ids : [], cos = new Set(myCompanies(a).map((c) => c.id));

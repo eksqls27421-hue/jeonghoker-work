@@ -10,7 +10,7 @@ export const ID_DOMAIN = "@id.jeonghoker.invalid";
 export type Role = {
   id: string; name: string; side: "hq" | "store"; rank: number; see_all: boolean; see_company: boolean; see_design: boolean; see_paid: boolean; visits_only: boolean;
   can_memo: boolean; can_art: boolean; can_cost: boolean; can_pay: boolean; can_draw: boolean; can_create: boolean;
-  chat_in: boolean; chat_st: boolean; chat_pay: boolean; can_invite_store: boolean; can_report: boolean; see_report: boolean; /** 매장 직원 관리(점장) */ can_staff: boolean; /** 승인·반려(대표) */ can_approve: boolean;
+  chat_in: boolean; chat_st: boolean; chat_pay: boolean; can_invite_store: boolean; can_report: boolean; see_report: boolean; /** 매장 직원 관리(점장) */ can_staff: boolean; /** 승인·반려(대표) */ can_approve: boolean; /** 병가·특이사항·남은 휴가 */ see_sick: boolean; /** 직원 개인정보와 서류(담당 경리) */ see_private: boolean;
 };
 export type Member = { id: string; name: string; role_id: string; is_admin: boolean; active: boolean };
 export type Company = { id: string; name: string; sort: number };
@@ -32,7 +32,9 @@ export type Brief = { used_for: string; size: string; copy: string; form: Record
 export type Lang = "en" | "zh" | "ja";
 export type MenuItem = { name: string; price: number | null; /** 들어가는 재료 */ ing: string; /** 한국어 설명 */ desc: string } & Partial<Record<Lang, { name: string; desc: string }>>;
 export type Photo = { id: number; slot: "food" | "ref"; path: string; caption: string; added_by: string; created_at: string };
-export type Detail = { memo: string; brief: Brief | null; versions: Version[]; photos: Photo[]; messages: Message[]; steps: Step[] };
+export type Detail = { memo: string; brief: Brief | null; versions: Version[]; photos: Photo[]; messages: Message[]; steps: Step[]; shoot: ShootPlan | null };
+/** 촬영 요청의 날짜: ask 요청한 쪽이 냄, offer 찍는 쪽이 다른 날짜를 냄, set 정해짐, shot 촬영 끝 */
+export type ShootPlan = { task_id: number; at: string; state: "ask" | "offer" | "set" | "shot"; by_member: string; note: string; updated_at: string };
 /** 지시·요청의 진행 상황. status가 비어 있으면 처음 보낸 글이다 */
 export type Step = { id: number; author: string; status: number | null; body: string; created_at: string };
 export type Base = {
@@ -40,7 +42,8 @@ export type Base = {
   memberCompanies: { member_id: string; company_id: string }[]; memberStores: { member_id: string; store_id: string }[];
 };
 
-function ok<T>(r: { data: T | null; error: { message: string } | null }): T {
+/** 서버 답에서 내용만 꺼내고, 잘못됐으면 오류로 던진다 */
+export function ok<T>(r: { data: T | null; error: { message: string } | null }): T {
   if (r.error) throw new Error(r.error.message);
   return r.data as T;
 }
@@ -67,14 +70,15 @@ export async function loadBase(uid: string): Promise<Base | null> {
 export const loadTasks = async () => ok(await db.rpc("task_summaries")) as Task[];
 const toBrief = (b: (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null): Brief | null => { if (!b) return null; const { items = [], ...form } = b.form as Record<string, string> & { items?: MenuItem[] }; return { ...b, form: form as Record<string, string>, items }; };
 export async function loadDetail(id: number): Promise<Detail> {
-  const [n, b, v, m, p, s] = await Promise.all([
+  const [n, b, v, m, p, s, h] = await Promise.all([
     db.from("task_notes").select("memo").eq("task_id", id).maybeSingle(), db.from("design_briefs").select("used_for,size,copy,form").eq("task_id", id).maybeSingle(),
     db.from("design_versions").select("id,no,path,uploaded_by,created_at").eq("task_id", id).order("no", { ascending: false }),
     db.from("messages").select("id,channel,author,body,created_at").eq("task_id", id).order("id"),
     db.from("design_photos").select("id,slot,path,caption,added_by,created_at").eq("task_id", id).order("id"),
     db.from("task_steps").select("id,author,status,body,created_at").eq("task_id", id).order("id"),
+    db.from("shoot_plans").select("*").eq("task_id", id).maybeSingle(),
   ]);
-  return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: toBrief(ok(b) as (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null), versions: ok(v) as Version[], photos: ok(p) as Photo[], messages: ok(m) as Message[], steps: ok(s) as Step[] };
+  return { memo: (ok(n) as { memo: string } | null)?.memo ?? "", brief: toBrief(ok(b) as (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null), versions: ok(v) as Version[], photos: ok(p) as Photo[], messages: ok(m) as Message[], steps: ok(s) as Step[], shoot: ok(h) as ShootPlan | null };
 }
 export async function markRead(id: number) { ok(await db.rpc("read_task", { p_task: id })); }
 export const saveTask = async (p: object) => ok(await db.rpc("save_task", { p })) as number;
@@ -210,16 +214,16 @@ export async function downloadUrl(f: Attached) { return (ok(await db.storage.fro
 // ── 대화방 ───────────────────────────────────────────
 export type Room = {
   id: string; kind: "notice" | "hq" | "company" | "store" | "group" | "dm"; name: string; company_id: string | null; store_id: string | null; created_by: string | null; peer: string | null; muted: boolean;
-  last_body: string | null; last_author: string | null; last_at: string | null; last_file: boolean; last_image: boolean; last_deleted: boolean; unread: number; pinned: boolean; hidden: boolean;
+  last_body: string | null; last_author: string | null; last_at: string | null; last_file: boolean; last_image: boolean; last_deleted: boolean; unread: number; pinned: boolean; hidden: boolean; /** 내가 마지막으로 읽은 때 */ read_at: string | null;
 };
 export type Quote = { id: number; author: string; body: string; file_name: string | null; is_image: boolean; deleted: boolean };
 export type Post = Quote & { file_path: string | null; created_at: string; edited_at: string | null; reply_to: number | null; reply: Quote | null; reactions: { member_id: string; emoji: string }[] };
 /** since: 이 방의 글이 보이기 시작한 때 */
 export type Seat = { member_id: string; read_at: string | null; since: string };
 export async function loadRooms() {
-  const [l, p] = await Promise.all([db.rpc("room_summaries"), db.from("room_reads").select("room_id,pinned,hidden_at")]);
-  const pref = new Map((ok(p) as { room_id: string; pinned: boolean; hidden_at: string | null }[]).map((x) => [x.room_id, x]));
-  return (ok(l) as Room[]).map((r) => { const x = pref.get(r.id); return { ...r, pinned: !!x?.pinned, hidden: !!x?.hidden_at && (r.last_at ?? "") <= x.hidden_at }; });
+  const [l, p] = await Promise.all([db.rpc("room_summaries"), db.from("room_reads").select("room_id,read_at,pinned,hidden_at")]);
+  const pref = new Map((ok(p) as { room_id: string; read_at: string | null; pinned: boolean; hidden_at: string | null }[]).map((x) => [x.room_id, x]));
+  return (ok(l) as Room[]).map((r) => { const x = pref.get(r.id); return { ...r, read_at: x?.read_at ?? null, pinned: !!x?.pinned, hidden: !!x?.hidden_at && (r.last_at ?? "") <= x.hidden_at }; });
 }
 const POST = "id,author,body,file_path,file_name,is_image,deleted,created_at,edited_at,reply_to,reply:reply_to(id,author,body,file_name,is_image,deleted),reactions:post_reactions(member_id,emoji)";
 const posts = () => db.from("room_posts").select(POST);
@@ -242,6 +246,9 @@ export async function findPosts(room: string, word: string) {
   const w = `"%${word.replace(/[\\%_]/g, "\\$&").replace(/[\\"]/g, "\\$&")}%"`;
   return ok(await posts().eq("room_id", room).eq("deleted", false).or(`body.ilike.${w},file_name.ilike.${w}`).order("id", { ascending: false }).limit(50)) as unknown as Post[];
 }
+/** 누군가를 부른 글(@·#). 볼 수 있는 방에서 최근 60일, 나를 불렀는지는 화면이 가린다 */
+export const loadCalls = async (since: string) => ok(await db.from("room_posts").select("id,room_id,author,body,created_at").eq("deleted", false).gte("created_at", since).or("body.ilike.%@%,body.ilike.%#%").order("id", { ascending: false }).limit(1000)) as Call[];
+export type Call = { id: number; room_id: string; author: string; body: string; created_at: string };
 export const roomFiles = async (room: string) => ok(await posts().eq("room_id", room).eq("deleted", false).not("file_path", "is", null).order("id", { ascending: false }).limit(200)) as unknown as Post[];
 export const loadSeats = async (p_room: string) => ok(await db.rpc("room_seats", { p_room })) as Seat[];
 export async function sendPost(room_id: string, body: string, f?: Attached, reply_to?: number) { ok(await db.from("room_posts").insert({ room_id, body, ...(reply_to && { reply_to }), ...(f && { file_path: f.path, file_name: f.name, is_image: f.img }) })); }
@@ -354,7 +361,7 @@ export async function signOut() {
 }
 
 export type Topic = "tasks" | "rooms" | "reports" | "spend" | "notes";
-const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs", "task_steps", "approvals"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"], notes: ["item_marks", "voc_posts", "events", "my_notes"] };
+const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs", "task_steps", "approvals", "shoot_plans"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"], notes: ["item_marks", "voc_posts", "events", "my_notes", "finals", "final_notes", "final_people"] };
 export function watch(onChange: (t: Topic) => void, onBack: () => void) {
   if (DEMO) return () => {};
   const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
@@ -423,7 +430,11 @@ export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "
 export const loadEvents = async (from: string, to: string) => ok(await db.from("events").select("*").lte("day", to).or(`and(repeat.eq.,day.gte.${from}),and(repeat.neq.,until.is.null),and(repeat.neq.,until.gte.${from})`)) as PlanEvent[];
 export const saveEvent = async (p: Omit<PlanEvent, "id" | "created_by"> & { id?: number }) => ok(await db.rpc("save_event", { p })) as number;
 export async function dropEvent(p_id: number) { ok(await db.rpc("drop_event", { p_id })); }
-export type ShootDay = { id: number; title: string; kind: string; company_id: string; store_id: string | null; visit_at: string; status: number };
-export const loadShoots = async (p_from: string, p_to: string) => ok(await db.rpc("shoots", { p_from, p_to })) as ShootDay[];
+/** 아직 날짜를 맞추는 중인 촬영 요청 */
+export const loadShootPlans = async () => ok(await db.from("shoot_plans").select("*").in("state", ["ask", "offer"])) as ShootPlan[];
+export async function askShoot(p_task: number, p_at: string, p_note = "") { ok(await db.rpc("ask_shoot", { p_task, p_at, p_note })); }
+/** 화면에서 본 그 날짜로 정한다 */
+export async function takeShoot(p: ShootPlan) { ok(await db.rpc("take_shoot", { p_task: p.task_id, p_at: p.at })); }
+export async function endShoot(p_task: number, p_design: boolean) { ok(await db.rpc("end_shoot", { p_task, p_design })); }
 /** 메뉴 변경 요청에 적은 적용일(글자 그대로) */
 export const loadMenuDays = async () => ok(await db.from("design_briefs").select("task_id,when:form->>when").eq("form->>type", "menu")) as { task_id: number; when: string | null }[];

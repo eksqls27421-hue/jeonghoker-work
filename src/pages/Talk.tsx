@@ -17,7 +17,7 @@ const drafts = new Map<string, string>();
 type Waiting = { key: number; body: string; file?: File; reply?: Post; bad?: string };
 let seq = 0;
 
-export function Talk({ r, wide, onClose, folders, reloadFolders }: { r: Room; wide: boolean; onClose: () => void; folders: Folder[]; reloadFolders: () => Promise<void> }) {
+export function Talk({ r, wide, aim, onClose, folders, reloadFolders }: { r: Room; wide: boolean; /** 언급에서 눌러 온 글. 열리면 그 자리로 간다 */ aim?: { id: number }; onClose: () => void; folders: Folder[]; reloadFolders: () => Promise<void> }) {
   const a = useApp(), { reloadRooms, tick } = a, me = a.me.id;
   const [posts, setPosts] = useState<Post[]>(), [seats, setSeats] = useState<Seat[]>([]), [older, setOlder] = useState(false), [bad, setBad] = useState(false), [away, setAway] = useState(false);
   const [text, setText] = useState(drafts.get(r.id) ?? ""), [mode, setMode] = useState<{ edit: boolean; p: Post } | null>(null), [tray, setTray] = useState<File[]>([]), [wait, setWait] = useState<Waiting[]>([]);
@@ -71,6 +71,7 @@ export function Talk({ r, wide, onClose, folders, reloadFolders }: { r: Room; wi
     if (posts && id < posts[0].id) { const p = await loadBetween(r.id, id, posts[0].id).catch(() => null); if (!p?.length) return void a.quick(async () => { throw new Error("그 메시지는 볼 수 없어요."); }); setPosts([...p, ...posts]); setOlder(true); }
     setHit(id); setTimeout(() => document.getElementById(`p${id}`)?.scrollIntoView({ block: "center" }), 60); setTimeout(() => setHit(null), 2200);
   };
+  const ready = !!posts, went = useRef<typeof aim>(undefined); useEffect(() => { if (aim && ready && went.current !== aim) { went.current = aim; void jump(aim.id); } });
   const canWrite = r.kind !== "notice" || a.role.see_all, { over, drop } = useDrop(stage, canWrite && !mode?.edit);
   const press = useRef<ReturnType<typeof setTimeout>>(undefined), hold = (p: Post) => ({
     onContextMenu: (e: MouseEvent) => { if ((e.target as Element).closest("a")) return; e.preventDefault(); clearTimeout(press.current); setMenu({ p, x: e.clientX, y: e.clientY }); },

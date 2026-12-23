@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
-import { createRoom, loadFolders, removedRooms, restoreRoom, startDm, type Folder, type Room } from "../api";
-import { CHANNEL, dayKey, fmtDay, fmtTime, hm, inCo, nameOf, place, roleOf, roomName, roomWho, today, useApp } from "../lib";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import { createRoom, loadCalls, loadFolders, removedRooms, restoreRoom, startDm, type Call, type Folder, type Room } from "../api";
+import { callsMe } from "../order";
+import { addDays, CHANNEL, dayKey, fmtDay, fmtTime, hm, inCo, nameOf, place, roleOf, roomName, roomWho, today, useApp } from "../lib";
 import { Fold, Page, Sheet, TaskRow } from "../ui";
 import { FolderSheet, RoomPanel, Talk } from "./Talk";
 
@@ -13,6 +14,9 @@ export function Chat({ roomId }: { roomId?: string }) {
   const [view, setView] = useState("all"), [make, setMake] = useState(false), [q, setQ] = useState(""), [folders, setFolders] = useState<Folder[]>([]), [edit, setEdit] = useState<Folder | null | undefined>(), [side, setSide] = useState<Room | null>(null);
   const reloadFolders = useCallback(async () => setFolders(await loadFolders()), []);
   useEffect(() => { reloadFolders().catch(() => {}); }, [reloadFolders]);
+  const [calls, setCalls] = useState<Call[]>(), [aim, setAim] = useState<{ room: string; id: number }>(), beat = a.tick.rooms;
+  useEffect(() => { let on = true; loadCalls(addDays(today(), -60) + "T00:00:00+09:00").then((l) => on && setCalls(l), () => { /* 못 읽으면 다음 새 글 때 다시 읽는다 */ }); return () => { on = false; }; }, [beat]);
+  const called = useMemo(() => [...(calls ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at)).filter((c) => c.author !== a.me.id && callsMe(a, c.body)).flatMap((c) => { const r = a.rooms.find((x) => x.id === c.room_id); return r && inCo(a, r.company_id) ? [{ c, r, fresh: !r.read_at || r.read_at < c.created_at }] : []; }), [calls, a]);
   const cur = a.rooms.find((r) => r.id === roomId), n = (l: { unread: number }[]) => l.reduce((s, x) => s + x.unread, 0), fold = folders.find((f) => f.id === view), word = q.trim();
   const mine = a.rooms.filter((r) => inCo(a, r.company_id) && !r.hidden), inFold = (f: Folder) => a.rooms.filter((r) => f.rooms.includes(r.id) && !r.hidden);
   const rooms = word ? a.rooms.filter((r) => `${roomName(a, r)} ${r.last_body ?? ""}`.includes(word)) : fold ? inFold(fold) : view === "unread" ? mine.filter((r) => r.unread > 0 || r.id === roomId) : mine;
@@ -27,16 +31,17 @@ export function Chat({ roomId }: { roomId?: string }) {
   const chip = (k: string, name: string, c: number) => <button key={k} aria-pressed={view === k} onClick={() => { setView(k); setQ(""); }}>{name}{c > 0 && <em className="count">{c > 99 ? "99+" : c}</em>}</button>;
   const back = () => { location.hash = "#/chat"; };
   const list = <div className="talklist">
-    <div className="chips tight" role="group" aria-label="대화 폴더">{chip("all", "전체", n(mine))}{chip("unread", "안 읽음", 0)}{folders.map((f) => chip(f.id, f.name, n(inFold(f))))}{hasTalks && chip("tasks", "업무 대화", n(talks))}<button className="add" onClick={() => setEdit(null)}>＋ 폴더</button></div>
-    {view !== "tasks" && <input type="search" aria-label="대화방 찾기" placeholder="방이나 사람 이름으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />}
+    <div className="chips tight" role="group" aria-label="대화 폴더">{chip("all", "전체", n(mine))}{chip("unread", "안 읽음", 0)}{chip("calls", "나를 언급", called.filter((x) => x.fresh).length)}{folders.map((f) => chip(f.id, f.name, n(inFold(f))))}{hasTalks && chip("tasks", "업무 대화", n(talks))}<button className="add" onClick={() => setEdit(null)}>＋ 폴더</button></div>
+    {view !== "tasks" && view !== "calls" && <input type="search" aria-label="대화방 찾기" placeholder="방이나 사람 이름으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />}
     {fold && !word && <div className="foldhead"><b>{fold.name}</b><button className="link" onClick={() => setEdit(fold)}>폴더 고치기</button></div>}
-    {view !== "tasks" ? <>
+    {view === "calls" ? (called.length ? <section className="panel"><p className="hint">@나 #으로 나, 내 직급, 우리 매장을 부른 글이에요. 누르면 그 자리로 가요. 최근 60일 것만 보여요.</p><div className="list">{called.map(({ c, r, fresh }) => <button key={c.id} className="row" onClick={() => { setAim({ room: r.id, id: c.id }); location.hash = `#/chat/${r.id}`; }}><span className="rowt"><b className="one">{nameOf(a, c.author)}<small className="off"> {roomName(a, r)}</small></b><small className="two ink">{c.body}</small></span><span className="rowe"><small className="at">{fmtTime(c.created_at)}</small>{fresh && <em className="count">새 글</em>}</span></button>)}</div></section> : <p className="empty">{calls ? "아직 나를 부른 글이 없어요." : "불러오는 중"}</p>)
+    : view !== "tasks" ? <>
       {live.length > 0 && <section className="panel"><div className="list">{live.map(row)}</div></section>}
       {quiet.length > 0 && <Fold title="아직 조용한 방" sum={`${quiet.length}개`} open={!live.length}>{quiet.map(row)}</Fold>}
       {!rooms.length && <p className="empty">{word ? "찾는 대화방이 없어요." : fold ? "아직 넣은 방이 없어요. ‘폴더 고치기’에서 골라주세요." : view === "unread" ? "안 읽은 대화가 없어요." : "아직 대화가 없어요. ‘새 대화’를 눌러 말을 걸어보세요."}</p>}
     </> : talks.length ? <section className="panel"><div className="list">{talks.map((t) => <TaskRow key={t.id} t={t} note={<><span className="ink">{nameOf(a, t.last_author)}: {t.last_body}</span><br />{place(a, t)} · {CHANNEL[t.last_channel!].name} · {fmtTime(t.last_at!)}</>} />)}</div></section> : <p className="empty">아직 업무 대화가 없어요. 업무를 열면 바로 말을 걸 수 있어요.</p>}
   </div>;
-  const talk = cur && <Talk key={cur.id} r={cur} wide={wide} folders={folders} reloadFolders={reloadFolders} onClose={back} />;
+  const talk = cur && <Talk key={cur.id} r={cur} aim={aim?.room === cur.id ? aim : undefined} wide={wide} folders={folders} reloadFolders={reloadFolders} onClose={back} />;
   return (
     <Page title="대화" action={<button className="main" onClick={() => setMake(true)}>새 대화</button>}>
       {wide ? <div className="talk">{list}{talk || <section className="talkpane none"><p className="empty">왼쪽에서 대화방을 골라주세요.</p></section>}</div> : <>{list}{talk}</>}

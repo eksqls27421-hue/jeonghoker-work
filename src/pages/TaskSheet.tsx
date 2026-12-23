@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { loadDetail, markRead, patchTask, removeTask, loadCards, taskDoers, type Doer, saveForm, saveMemo, saveTask, send, stepTask, uploadDesign, type Channel, type Detail, type MenuItem, type Task } from "../api";
-import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, isLate, KIND, manages, myCompanies, askedOf, doerOf, nameOf, orderWord, place, PRIORITY, stampOf, STATUS, telText, today, useApp, whoIs, won } from "../lib";
+import { askShoot, loadDetail, markRead, patchTask, removeTask, loadCards, taskDoers, type Doer, saveForm, saveMemo, saveTask, send, stepTask, uploadDesign, say, type Channel, type Detail, type MenuItem, type Task } from "../api";
+import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, fromLocal, isLate, KIND, manages, myCompanies, askedOf, doerOf, nameOf, orderWord, place, PRIORITY, stampOf, STATUS, telText, today, toLocal, useApp, whoIs, won } from "../lib";
 import { Fold, Long, Notice, Picture, Sheet, Tag, useDrop } from "../ui";
 import { answersOf, formOf, FORMS, itemText, MAKES, makesOf, readForm, SHORT, split, titleOf, type Answers } from "../forms";
 import { storeIn } from "../boards";
@@ -9,12 +9,13 @@ import { MenuText } from "./MenuText";
 import { Marks } from "../marks";
 import { useOrder } from "../order";
 import { PayAction } from "./More";
+import { ShootPlanBox } from "./ShootPlan";
 import { PendingPhotos, putPending, shortOf, TaskPhotos, type Pending, type Start } from "./Photos";
 
 export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void; onEdit: (d: Detail) => void }) {
   const a = useApp(), r = a.role, [d, setD] = useState<Detail>(), [bad, setBad] = useState(false), stamp = `${t.id}|${t.last_at}|${t.versions}|${t.status}`;
   const load = useCallback(() => loadDetail(t.id).then((x) => { setD(x); setBad(false); }, () => setBad(true)), [t.id]);
-  useEffect(() => { void load(); }, [load, stamp]);
+  const beat = a.tick.tasks; useEffect(() => { void load(); }, [load, stamp, beat]);
   const chans = channelsOf(a, t), judge = manages(a), store = r.side === "store";
   return (
     <Sheet label={t.title} onClose={onClose}>
@@ -28,6 +29,7 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
       {!d && !bad && <p className="empty">불러오는 중</p>}
       {d && <>
         {t.ordered && <Steps key={t.id + "/" + t.status} t={t} d={d} reload={load} />}
+        {d.shoot && <ShootPlanBox key={d.shoot.updated_at} t={t} p={d.shoot} pics={d.photos.filter((p) => p.slot === "food").length} reload={load} />}
         <Fold title="기본 내용" sum={`담당 ${doerOf(a, t)}`}>
           <dl><dt>담당</dt><dd>{doerOf(a, t)}{!t.assignee && r.see_design && !t.ordered && <button onClick={() => a.run(() => patchTask(t.id, { assignee: a.me.id, status: 1 }), "내 작업으로 가져왔어요.")}>내가 할게요</button>}</dd><dt>요청한 사람</dt><dd>{whoIs(a, t.created_by, t.store_id)}</dd></dl>
           {judge && <>{t.store_id && <label className="ck"><input type="checkbox" checked={t.shared} onChange={(e) => a.run(() => patchTask(t.id, { shared: e.target.checked }), t.shared ? "매장에 숨겼어요." : "이제 매장에도 보여요.")} />매장에 공개</label>}
@@ -67,10 +69,10 @@ function Remove({ t, onDone }: { t: Task; onDone: () => void }) {
 }
 
 function Art({ t, d, judge }: { t: Task; d: Detail; judge: boolean }) {
-  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, form = formOf(d.brief?.form.type), ans = answersOf(d.brief), may = a.role.can_draw && t.status < 3;
+  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, form = formOf(d.brief?.form.type), ans = answersOf(d.brief), shoot = form.id === "shoot", may = a.role.can_draw && t.status < 3 && !shoot;
   const put = async (f: File) => { setBusy(true); await a.run(() => uploadDesign(t.id, f), "시안을 올렸어요. 확인 대기로 바뀌었어요."); setBusy(false); }, { over, drop } = useDrop((l) => { if (!busy) void put(l[0]); }, may);
   return (
-    <div className={over ? "dropzone over" : "dropzone"} {...drop}><Fold title="디자인" sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : "아직 시안 없음"} open={t.status < 3}>
+    <div className={over ? "dropzone over" : "dropzone"} {...drop}><Fold title={shoot ? "촬영할 것" : "디자인"} sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : shoot ? ans.what ?? "" : "아직 시안 없음"} open={t.status < 3}>
       {v && <Picture path={v.path} alt={`${v.no}차 시안`} big />}
       <h3 className="formname">{form.name}{makesOf(ans.make).map((x) => <em key={x} className="tag">{x}</em>)}</h3>
       <dl><dt>매장명</dt><dd>{place(a, t)}</dd>{form.fields.filter((q) => !q.optional || ans[q.k]).map((q) => <div key={q.k} className="dlrow"><dt>{q.name}</dt><dd>{ans[q.k] ? <Long text={ans[q.k]} /> : "미정"}</dd></div>)}{ans.by && <><dt>요청한 사람</dt><dd>{ans.by}</dd></>}{ans.tel && <><dt>연락처</dt><dd><a href={`tel:${ans.tel.replace(/[^\d+]/g, "")}`}>{ans.tel}</a></dd></>}{d.brief?.items.length ? <><dt>메뉴별</dt><dd>{d.brief.items.map((m, i) => <p key={i}>{itemText(m)}</p>)}</dd></> : null}</dl>
@@ -117,17 +119,17 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
   useEffect(() => { let on = true; taskDoers().then((l) => on && setDoers(l), () => { /* 못 읽으면 담당 미정으로 보낸다 */ }); return () => { on = false; }; }, []);
   const kinds = r.see_design ? ["design"] : store ? ["design", "trial", "ad", "etc"] : Object.keys(KIND);
   const [f, setF] = useState({
-    title: t?.title ?? "", kind: t?.kind ?? kinds[0], place: t?.store_id ?? (t?.company_id ? `co:${t.company_id}` : store ? myStores[0]?.id ?? "" : ""), client: t?.client ?? "", due: t?.due ?? (edit ? "" : addDays(today(), 3)), assignee: edit ? t?.assignee ?? "" : store ? "" : a.me.id,
-    priority: t?.priority ?? 0, visit: t?.visit_at ? new Date(t.visit_at).toLocaleString("sv-SE", { timeZone: "Asia/Seoul" }).slice(0, 16).replace(" ", "T") : "", shared: t?.shared ?? false, memo: d?.memo ?? "", message: "",
+    title: t?.title ?? "", kind: t?.kind ?? kinds[0], place: t?.store_id ?? (t?.company_id ? `co:${t.company_id}` : store ? myStores[0]?.id ?? "" : ""), client: t?.client ?? "", due: t?.due ?? (edit ? "" : addDays(today(), 3)), assignee: edit ? t?.assignee ?? "" : store || (start?.form === "shoot" && !r.see_design) ? "" : a.me.id,
+    priority: t?.priority ?? 0, visit: t?.visit_at ? toLocal(t.visit_at) : "", shared: t?.shared ?? start?.form === "shoot", memo: d?.memo ?? "", message: "",
     amount: t?.amount ? String(t.amount) : "", payee: t?.payee ?? "",
   });
-  const [fid, setFid] = useState(formOf(d?.brief?.form.type).id), [ask, setAsk] = useState<Answers>(() => (edit ? answersOf(d?.brief) : { by: whoIs(a, a.me.id, t?.store_id ?? (store ? a.stores[0]?.id : null) ?? null) })), [paste, setPaste] = useState<string | null>(null), form = formOf(fid), design = f.kind === "design", [pics, setPics] = useState<Pending[]>(() => (start?.files ?? []).map((file) => ({ slot: "food", file, url: URL.createObjectURL(file), caption: start!.menu ?? "", menu: 1 }))), [items, setItems] = useState<Row[]>((d?.brief?.items ?? []).map((m) => ({ ...m, price: m.price === null ? "" : m.price.toLocaleString("ko-KR") }))), [busy, setBusy] = useState(false);
+  const [fid, setFid] = useState(formOf(d?.brief?.form.type ?? start?.form).id), [when, setWhen] = useState(() => `${addDays(today(), 3)}T14:00`), [ask, setAsk] = useState<Answers>(() => (edit ? answersOf(d?.brief) : { by: whoIs(a, a.me.id, t?.store_id ?? (store ? a.stores[0]?.id : null) ?? null) })), [paste, setPaste] = useState<string | null>(null), form = formOf(fid), design = f.kind === "design", shoot = design && fid === "shoot", [pics, setPics] = useState<Pending[]>(() => (start?.files ?? []).map((file) => ({ slot: "food", file, url: URL.createObjectURL(file), caption: start!.menu ?? "", menu: 1 }))), [items, setItems] = useState<Row[]>((d?.brief?.items ?? []).map((m) => ({ ...m, price: m.price === null ? "" : m.price.toLocaleString("ko-KR") }))), [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }), isCo = f.place.startsWith("co:"), company = isCo ? f.place.slice(3) : a.stores.find((s) => s.id === f.place)?.company_id, paid = t?.cost_status === 2;
   // 이 회사를 맡은 사람만 고를 수 있다. 회사를 바꿔 맞지 않게 되면 담당 미정으로 돌아간다
   const staff = a.members.filter((m) => m.active && (m.id === t?.assignee || doers.some((x) => x.member_id === m.id && (!company || x.companies.includes(company))))), doer = staff.some((m) => m.id === f.assignee) || !doers.length ? f.assignee : "";
   const put = (k: string) => (e: { target: { value: string } }) => setAsk({ ...ask, [k]: e.target.value });
   // 메뉴 변경은 매장이 설명을 확인해야 하므로 처음부터 매장에 공개로 둔다
-  const pickForm = (id: typeof fid) => { setFid(id); if (!edit) setF((x) => ({ ...x, shared: id === "menu" })); };
+  const pickForm = (id: typeof fid) => { setFid(id); if (!edit) setF((x) => ({ ...x, shared: id === "menu" || id === "shoot", ...(id === "shoot" && !store && !r.see_design && x.assignee === a.me.id && { assignee: "" }) })); };
   const fill = () => {
     const x = readForm(paste ?? ""); if (!x) return void a.quick(async () => { throw new Error("양식 항목을 찾지 못했어요. ‘구분:’처럼 항목 이름이 있는 글을 붙여넣어 주세요."); });
     const shop = x.shop && storeIn(x.shop, myStores); pickForm(x.id); setAsk({ ...ask, ...x.v }); if (shop && !edit) setF((y) => ({ ...y, place: shop.id })); setPaste(null);
@@ -139,13 +141,13 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
   useEffect(() => { if (edit || !design) return; let on = true; loadCards().then((l) => { const tel = telText(l.find((c) => c.member_id === uid)?.phone ?? ""); if (on && tel) setAsk((x) => ({ ...x, tel: x.tel ?? tel })); }, () => { /* 못 읽으면 직접 적는다 */ }); return () => { on = false; }; }, [edit, design, uid]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const short = design && !edit && form.photos.some((x) => x.slot === "food") ? shortOf(pics) : ""; if (short) return setWarn(short);
-    const p: Record<string, unknown> = { ...(edit && { id: t!.id }), company_id: company, store_id: isCo ? null : f.place, client: isCo ? f.client.trim() : "", kind: f.kind, title: (f.title.trim() || titleOf(fid, ask, pics.find((x) => x.slot === "food")?.caption || items[0]?.name)).slice(0, 80), due: f.due || null };
+    const short = design && !edit && form.photos.some((x) => x.slot === "food" && !x.after) ? shortOf(pics) : ""; if (short) return setWarn(short);
+    const p: Record<string, unknown> = { ...(edit && { id: t!.id }), company_id: company, store_id: isCo ? null : f.place, client: isCo ? f.client.trim() : "", kind: f.kind, title: (f.title.trim() || titleOf(fid, ask, pics.find((x) => x.slot === "food")?.caption || items[0]?.name)).slice(0, 80), due: (!shoot && f.due) || null };
     const parts = split(fid, ask);
     if (design) p.brief = parts.brief;
     if (store) { p.message = f.message.trim(); if (design && doer) p.assignee = doer; }
     else {
-      Object.assign(p, { assignee: doer || null, priority: Number(f.priority), visit_at: f.visit ? f.visit + ":00+09:00" : null, shared: !isCo && f.shared, ...(!edit && f.memo.trim() && { memo: f.memo }) });
+      Object.assign(p, { assignee: doer || null, priority: Number(f.priority), visit_at: f.visit ? fromLocal(f.visit) : null, shared: !isCo && f.shared, ...(!edit && f.memo.trim() && { memo: f.memo }) });
       if (manages(a) && !paid) p.cost = Number(f.amount) > 0 ? { amount: Number(f.amount), payee: f.payee.trim() } : null;
     }
     let id = 0, miss = "";
@@ -154,6 +156,7 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
       id = await saveTask(p);
       if (!design) return;
       await saveForm(id, parts.form, fid === "menu" ? items.filter((m) => m.name.trim()).map((m) => ({ ...m, name: m.name.trim(), price: m.price.replace(/\D/g, "") ? Number(m.price.replace(/\D/g, "")) : null, ing: m.ing.trim() })) : []).catch(() => { miss = "저장했지만 양식 일부가 빠졌어요. ‘내용 수정’에서 다시 적어주세요."; });
+      if (shoot && !edit) await askShoot(id, fromLocal(when)).catch((e) => { miss = `요청은 보냈지만 날짜가 빠졌어요. (${say(e)})`; });
       miss = (await putPending(id, a.me.id, pics.filter((x) => form.photos.some((y) => y.slot === x.slot)))) || miss;
     }, edit ? "저장했어요." : store ? "본사에 요청을 보냈어요." : "업무를 추가했어요.");
     setBusy(false);
@@ -166,22 +169,23 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
         <label>종류<select disabled={edit} value={f.kind} onChange={set("kind")}>{kinds.map((k) => <option key={k} value={k}>{KIND[k]}</option>)}</select></label>
         {(!store || myStores.length > 1) && <label>어디 업무<select required value={f.place} onChange={set("place")}><option value="" disabled>골라주세요</option>{(store ? a.companies.slice(0, 1) : cos).map((c) => store ? myStores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>) : <optgroup key={c.id} label={c.name}>{myStores.filter((s) => s.company_id === c.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}<option value={`co:${c.id}`}>{c.id === "wefun" ? "위펀 업무" : `${c.name} 공통`}</option></optgroup>)}</select></label>}
         {!store && isCo && <label>거래처<input maxLength={60} placeholder="없으면 비워두세요" value={f.client} onChange={set("client")} /></label>}
-        <label>{store ? "언제까지" : "마감"}<input type="date" value={f.due} onChange={set("due")} /></label>
+        {shoot ? !edit && <label>원하는 날짜·시간<input required type="datetime-local" min={`${today()}T00:00`} value={when} onChange={(e) => setWhen(e.target.value)} /></label> : <label>{store ? "언제까지" : "마감"}<input type="date" value={f.due} onChange={set("due")} /></label>}
         {!store && <><label>담당<select value={doer} onChange={set("assignee")}><option value="">담당 미정</option>{staff.map((m) => <option key={m.id} value={m.id}>{m.name} ({a.roles.find((x) => x.id === m.role_id)!.name})</option>)}</select></label>
           <label>중요도<select value={f.priority} onChange={set("priority")}>{PRIORITY.map((x, i) => <option key={x} value={i}>{x}</option>)}</select></label>
           {["influencer", "trial", "content"].includes(f.kind) && <label>촬영·방문 일시<input type="datetime-local" value={f.visit} onChange={set("visit")} /></label>}</>}
         {store && design && staff.length > 1 && <label>디자이너<select value={doer} onChange={set("assignee")}><option value="">아무나 괜찮아요</option>{staff.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
         {design && <>
-          <div className="wide chips" role="group" aria-label="양식">{FORMS.map((x) => <button type="button" key={x.id} aria-pressed={x.id === fid} onClick={() => pickForm(x.id)}>{x.name}</button>)}<button type="button" aria-expanded={paste !== null} onClick={() => setPaste(paste === null ? "" : null)}>＋ 받은 양식 붙여넣기</button></div>
+          <div className="wide chips" role="group" aria-label="양식">{FORMS.filter((x) => !edit || (shoot ? x.id === "shoot" : x.id !== "shoot")).map((x) => <button type="button" key={x.id} aria-pressed={x.id === fid} onClick={() => pickForm(x.id)}>{x.name}</button>)}<button type="button" aria-expanded={paste !== null} onClick={() => setPaste(paste === null ? "" : null)}>＋ 받은 양식 붙여넣기</button></div>
           {paste !== null && <div className="wide pastebox"><textarea rows={6} aria-label="받은 양식" placeholder="카톡으로 받은 양식 글을 그대로 붙여넣으세요" value={paste} onChange={(e) => setPaste(e.target.value)} /><button type="button" className="main" disabled={!paste.trim()} onClick={fill}>칸에 채우기</button></div>}
-          {fid !== "hire" && <Makes value={ask.make} onChange={(make) => setAsk({ ...ask, make })} />}
+          {fid !== "hire" && <Makes name={shoot ? "쓸 곳" : undefined} value={ask.make} onChange={(make) => setAsk({ ...ask, make })} />}
           {form.fields.filter((q) => shown(q.k)).map((q) => <label key={q.k} className={q.long ? "wide" : ""}>{q.name}{q.optional && " (선택)"}{q.pick ? <select value={ask[q.k] ?? ""} onChange={put(q.k)}><option value="">골라주세요</option>{q.pick.map((x) => <option key={x}>{x}</option>)}</select> : q.long ? <textarea rows={2} maxLength={3000} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} /> : <input maxLength={200} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} />}</label>)}
           {fid === "menu" && <Items list={items} onChange={setItems} />}
           {brief && form.fields.some((q) => !shown(q.k)) && <button type="button" className="wide" onClick={() => setMore(true)}>더 자세히 적기 (선택)</button>}
-          {!edit && form.photos.filter((x) => !brief || !x.optional).map((x) => <PendingPhotos key={x.slot} slot={x.slot} name={x.name + (x.optional ? " (선택)" : "")} all={pics} names={fid === "menu" ? items.map((m) => m.name) : undefined} onChange={setPics} />)}
+          {!edit && form.photos.filter((x) => !x.after && (shoot || !brief || !x.optional)).map((x) => <PendingPhotos key={x.slot} slot={x.slot} name={x.name + (x.optional ? " (선택)" : "")} all={pics} names={fid === "menu" ? items.map((m) => m.name) : undefined} onChange={setPics} />)}
           <fieldset className="auto"><legend>자동으로 채웠어요. 고쳐도 돼요</legend><p className="hint">{[isCo ? "" : a.stores.find((s) => s.id === f.place)?.name, `${fmtDay(today())} 요청`].filter(Boolean).join(" · ")}</p>
             <div className="form"><label>요청한 사람<input maxLength={60} value={ask.by ?? ""} onChange={put("by")} /></label><label>연락처 <small className="off">이 요청을 보는 사람에게 보여요</small><input type="tel" maxLength={30} value={ask.tel ?? ""} onChange={put("tel")} /></label></div></fieldset></>}
-        {store ? !(design && brief) && <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : !edit && <label className="wide"><span>내 메모 <small className="off">나만 보여요</small></span><textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
+        {shoot && <p className="hint wide">디자이너가 날짜를 확인하거나 다른 날짜를 제안해요. 정해지면 달력에 들어가고 전날과 당일에 알림이 가요.</p>}
+        {store ? !(design && brief) && !shoot && <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : !edit && <label className="wide"><span>내 메모 <small className="off">나만 보여요</small></span><textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
         {!store && manages(a) && (paid ? <p className="hint wide">지급이 끝난 비용은 바꿀 수 없어요.</p> : <><label>비용(원)<input type="number" min="1" step="1" inputMode="numeric" placeholder="없으면 비워두세요" value={f.amount} onChange={set("amount")} /></label><label>받는 곳<input maxLength={80} value={f.payee} onChange={set("payee")} /></label></>)}
         {!store && !isCo && <label className="ck wide"><input type="checkbox" checked={f.shared} onChange={(e) => setF({ ...f, shared: e.target.checked })} />매장에 공개</label>}
         <button className="main wide" disabled={busy}>{busy ? (pics.length ? "사진 올리는 중" : "저장하는 중") : edit ? "저장" : store ? "요청 보내기" : "추가하기"}</button>
@@ -190,10 +194,10 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
 }
 
 /** 제작물 종류. 여러 개 고를 수 있고, 목록에 없으면 직접 적는다 */
-function Makes({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
+function Makes({ name = "제작물 종류", value, onChange }: { name?: string; value?: string; onChange: (v: string) => void }) {
   const l = makesOf(value), etc = l.filter((x) => !MAKES.includes(x)).join(" "), [open, setOpen] = useState(false), on = open || !!etc;
   const put = (known: string[], other: string) => onChange([...MAKES.filter((x) => known.includes(x)), other].filter(Boolean).join(", "));
-  return <fieldset className="makes"><legend>제작물 종류 (여러 개 가능)</legend><div className="chips">{MAKES.map((x) => <button type="button" key={x} aria-pressed={l.includes(x)} onClick={() => put(l.includes(x) ? l.filter((y) => y !== x) : [...l, x], etc)}>{x}</button>)}<button type="button" aria-pressed={on} onClick={() => { setOpen(!on); if (on) put(l, ""); }}>기타</button></div>
+  return <fieldset className="makes"><legend>{name} (여러 개 가능)</legend><div className="chips">{MAKES.map((x) => <button type="button" key={x} aria-pressed={l.includes(x)} onClick={() => put(l.includes(x) ? l.filter((y) => y !== x) : [...l, x], etc)}>{x}</button>)}<button type="button" aria-pressed={on} onClick={() => { setOpen(!on); if (on) put(l, ""); }}>기타</button></div>
     {on && <Other value={etc} onChange={(v) => put(l, v)} />}</fieldset>;
 }
 function Other({ value, onChange }: { value: string; onChange: (v: string) => void }) {

@@ -15,6 +15,9 @@ export const today = () => dayKey(new Date());
 export const addDays = (key: string, n: number) => { const d = new Date(key + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const weekday = (key: string) => new Date(key + "T00:00:00Z").getUTCDay();
 export const fmtDay = (key: string | null) => (key ? `${+key.slice(5, 7)}/${+key.slice(8)}(${"일월화수목금토"[weekday(key)]})` : "미정");
+/** datetime-local 칸에 넣는 서울 시각과, 그 칸의 값을 서버에 보낼 모양 */
+export const toLocal = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZone: KST }).slice(0, 16).replace(" ", "T");
+export const fromLocal = (v: string) => v + ":00+09:00";
 export const hm = (iso: string) => new Date(iso).toLocaleTimeString("ko-KR", { timeZone: KST, hour: "2-digit", minute: "2-digit", hour12: false });
 export const fmtTime = (iso: string) => `${fmtDay(dayKey(iso))} ${hm(iso)}`;
 /** 올린 시각과 고친 시각 */
@@ -24,7 +27,7 @@ export const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
 /** tasks는 맨 위에서 고른 회사(co)의 업무만. co가 비면 전체 */
 type RunFn = (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
-export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; waiting: Waiting[]; signups: Signup[]; /** 안 본 메뉴 변경 */ changes: number[]; /** 확인·이모티콘·중요 표시 */ notes: Map<string, Note>; /** 대표 승인 상태 */ approvals: Approval[]; reloadNotes: () => Promise<void>; tick: Record<Topic, number>; co: string; setCo: (id: string) => void; reload: () => Promise<void>; reloadRooms: () => Promise<void>; reloadSpend: () => Promise<void>; /** 저장하고 업무 목록까지 다시 읽는다 */ run: RunFn; /** 저장만 하고 화면이 스스로 다시 읽는다 */ quick: RunFn; open: (id: number) => void; create: (preset?: Partial<Task>, /** 촬영 가이드에서 들고 온 사진 */ start?: { files?: File[]; menu?: string; then?: () => void }) => void };
+export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; waiting: Waiting[]; signups: Signup[]; /** 안 본 메뉴 변경 */ changes: number[]; /** 확인·이모티콘·중요 표시 */ notes: Map<string, Note>; /** 대표 승인 상태 */ approvals: Approval[]; reloadNotes: () => Promise<void>; tick: Record<Topic, number>; co: string; setCo: (id: string) => void; reload: () => Promise<void>; reloadRooms: () => Promise<void>; reloadSpend: () => Promise<void>; /** 저장하고 업무 목록까지 다시 읽는다 */ run: RunFn; /** 저장만 하고 화면이 스스로 다시 읽는다 */ quick: RunFn; open: (id: number) => void; create: (preset?: Partial<Task>, /** 촬영 가이드에서 들고 온 사진, 처음 고를 양식 */ start?: { files?: File[]; menu?: string; then?: () => void; form?: string }) => void };
 export const AppCtx = createContext<App>(null!);
 export const useApp = () => useContext(AppCtx);
 

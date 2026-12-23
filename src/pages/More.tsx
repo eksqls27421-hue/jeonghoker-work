@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ShootButton } from "./Shoot";
+import { ShootAsk } from "./ShootPlan";
 import { loadMakes, setCost, type Task } from "../api";
 import { Approve } from "../approve";
 import { MAKES, makesOf } from "../forms";
@@ -14,7 +15,7 @@ export function Design() {
   const has = (t: Task, k: string) => { const m = makesOf(makes[t.id]); return !k || (k === "미정" ? !m.length : k === "기타" ? m.some((x) => !MAKES.includes(x)) : m.includes(k)); };
   const kinds = [...MAKES, "기타", "미정"].map((k) => [k, l.filter((t) => has(t, k)).length] as const).filter(([, n]) => n), at = kinds.some(([k]) => k === pick) ? pick : "", show = l.filter((t) => has(t, at));
   return (
-    <Page title="디자인" action={<div className="btns"><ShootButton spot={spotOf(spot)} />{a.role.can_create && <button className="main" onClick={() => a.create({ kind: "design", ...spotOf(spot) })}>디자인 요청</button>}</div>}>
+    <Page title="디자인" action={<div className="btns"><ShootButton spot={spotOf(spot)} /><ShootAsk spot={spotOf(spot)} />{a.role.can_create && <button className="main" onClick={() => a.create({ kind: "design", ...spotOf(spot) })}>디자인 요청</button>}</div>}>
       <StorePick value={spot} onChange={setSpot} count={(v) => every.filter((t) => atSpot(t, v)).length} />
       {kinds.some(([k]) => k !== "미정") && <div className="chips" role="group" aria-label="제작물 종류">{([["", l.length], ...kinds] as const).map(([k, n]) => <button key={k} aria-pressed={at === k} onClick={() => setPick(k)}>{k ? (k === "미정" ? "종류 미정" : k) : "전체"} {n}</button>)}</div>}
       {l.length ? <div className="gal">{show.map((t) => <button key={t.id} onClick={() => a.open(t.id)}><Picture path={t.last_path} alt={`${t.title} 최신 시안`} /><span className="galt"><em className={`tag t${t.status}`}>{STATUS[t.status]}{t.versions > 0 && ` · ${t.versions}차`}</em>{makesOf(makes[t.id]).map((x) => <em key={x} className="tag">{x}</em>)}<TaskTags t={t} /><b>{t.title}</b><small>{place(a, t)} · 마감 {fmtDay(t.due)}</small><small className="when">{t.version_at ? `시안 올림 ${fmtTime(t.version_at)}` : stampOf(t.created_at, t.edited_at)}</small></span></button>)}</div>

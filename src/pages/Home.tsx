@@ -1,5 +1,6 @@
-import { useState } from "react";
-import type { Task } from "../api";
+import { useEffect, useState } from "react";
+import { loadShootPlans, type ShootPlan, type Task } from "../api";
+import { ShootAsk, shootSide } from "./ShootPlan";
 import { fmtDay, homeDay, inCo, manages, myCompanies, roomName, storeCo, today, useApp, won } from "../lib";
 import { Alerts } from "./Alerts";
 import { usePlan, type Item } from "../plan";
@@ -33,9 +34,13 @@ export function Home() {
   if (r.see_paid) tiles = [G("ask", "입금 요청", "rose", ask.length, ask.length ? won(ask.reduce((x, y) => x + y.amount, 0)) : "입금할 건이 없어요", "pay"), T("pay", "지급할 업무 비용", "rose", money(1), "지급할 건이 없어요", sum(money(1))), chat, ...report];
   else if (r.visits_only) tiles = [...visitTiles, chat];
   else if (r.side === "store") tiles = [...report, ...backTile, chat, ...visitTiles, ...(r.can_art ? [T("check", "의견 남길 시안", "rose", check, "확인할 시안이 없어요")] : [])];
-  else if (r.see_design) tiles = [P("shoot", "촬영 일정", "sky", shoots.filter((x) => !x.done), "2주 안에 촬영이 없어요"), P("menu", "출시 예정 신메뉴", "mint", plan.filter((x) => x.type === "menu"), "2주 안에 바뀌는 메뉴가 없어요"), T("new", "새 요청", "rose", fresh, "새 요청이 없어요"), T("doing", "작업 중", "peach", go.filter((t) => t.status === 1), "작업 중인 시안이 없어요"), T("check", "확인 기다리는 중", "lemon", check, "확인 대기가 없어요"), chat];
+  else if (r.see_design) tiles = [P("shoot", "촬영 스케줄", "sky", shoots.filter((x) => !x.done), "2주 안에 촬영이 없어요"), P("menu", "출시 예정 신메뉴", "mint", plan.filter((x) => x.type === "menu"), "2주 안에 바뀌는 메뉴가 없어요"), T("new", "새 요청", "rose", fresh, "새 요청이 없어요"), T("doing", "작업 중", "peach", go.filter((t) => t.status === 1), "작업 중인 시안이 없어요"), T("check", "확인 기다리는 중", "lemon", check, "확인 대기가 없어요"), chat];
   else tiles = [
     T("new", "새 요청", "rose", fresh, "새 요청이 없어요"), T("due", r.see_all ? "오늘까지 끝낼 일" : "내가 오늘 끝낼 일", "lemon", dueMine, "밀린 일이 없어요"), T("check", "확인할 시안", "lilac", check, "확인할 시안이 없어요"), visitToday, ...report, ...backTile, chat];
+  const [dates, setDates] = useState<ShootPlan[]>([]), beat = a.tick.tasks; useEffect(() => { let on = true; loadShootPlans().then((x) => on && setDates(x), () => { /* 못 읽으면 요청 목록에서 볼 수 있다 */ }); return () => { on = false; }; }, [beat, a.tasks]);
+  // 촬영 날짜에 내가 답할 차례인 요청
+  const asked = dates.flatMap((p) => go.filter((t) => t.id === p.task_id && shootSide(a, t)[p.state === "ask" ? "shoots" : "asks"]));
+  if (asked.length) tiles.unshift(T("dates", "촬영 날짜 확인", "rose", asked, ""));
   const meets = plan.filter((x) => x.type === "event" && x.day === now); if (meets.length) tiles.unshift(P("meet", "오늘 일정", "lilac", meets, ""));
   // @·#으로 주고받은 일
   const shop = new Set(a.memberStores.filter((m) => m.member_id === a.me.id).map((m) => m.store_id)), orders = go.filter((t) => t.ordered), taken = orders.filter((t) => t.created_by !== a.me.id && (t.assignee ? t.assignee === a.me.id : r.side === "store" && shop.has(t.store_id!))), sent = orders.filter((t) => t.created_by === a.me.id);
@@ -49,7 +54,7 @@ export function Home() {
   if (a.signups.length) tiles.unshift(G("join", "가입 신청", "peach", a.signups.length, a.signups.map((s) => s.name).join(", "), "people"));
   const [sel, setSel] = useState<string | null>(null), cur = tiles.find((t) => t.id === sel);
   return (
-    <Page title={`${a.me.name}님, 안녕하세요`} action={<div className="btns">{r.side === "hq" && <OrderButton />}{r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}</div>}>
+    <Page title={`${a.me.name}님, 안녕하세요`} action={<div className="btns">{r.side === "hq" && <OrderButton />}{!r.see_paid && <ShootAsk />}{r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}</div>}>
       <First />
       {r.side === "store" && <ShopToday />}
       <InstallCard />

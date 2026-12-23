@@ -2,7 +2,7 @@ import type { Brief, MenuItem } from "./api";
 
 /** 요청 양식. 항목 이름과 순서는 회사에서 쓰는 원문 그대로다. used_for, size, copy는 업무 표의 칸에, 나머지는 form에 저장한다 */
 export type Field = { k: string; name: string; long?: boolean; pick?: string[]; hint?: string; optional?: boolean };
-export type Form = { id: string; name: string; fields: Field[]; photos: { slot: Slot; name: string; optional?: boolean }[] };
+export type Form = { id: string; name: string; fields: Field[]; photos: { slot: Slot; name: string; optional?: boolean; /** 요청할 때는 묻지 않고 나중에 올린다 */ after?: boolean }[] };
 export type Slot = "food" | "ref";
 export const FORMS: Form[] = [
   { id: "menu", name: "메뉴 변경·특이사항", photos: [{ slot: "food", name: "변경 후 사진 (플레이팅 변경 시)" }], fields: [
@@ -10,13 +10,15 @@ export const FORMS: Form[] = [
   { id: "design", name: "디자인 요청", photos: [{ slot: "food", name: "음식 사진" }, { slot: "ref", name: "레퍼런스 이미지", optional: true }], fields: [
     { k: "goal", name: "제작 목적" }, { k: "used_for", name: "사용 위치", hint: "예: 입간판, 메뉴판, 인스타그램" }, { k: "size", name: "디자인 사이즈", hint: "예: 600×1800mm" }, { k: "point", name: "가장 강조할 내용 1가지" },
     { k: "copy", name: "필수 문구", long: true }, { k: "tell", name: "전달하고 싶은 내용", long: true }, { k: "mood", name: "원하는 분위기와 방향", long: true }, { k: "ref", name: "레퍼런스에서 참고할 부분", long: true, optional: true }] },
+  { id: "shoot", name: "촬영 요청", photos: [{ slot: "ref", name: "참고 사진", optional: true }, { slot: "food", name: "찍은 사진", after: true }], fields: [
+    { k: "what", name: "찍을 메뉴나 공간", long: true, hint: "예: 버섯전골, 창가 자리" }, { k: "tell", name: "메모", long: true, optional: true, hint: "준비할 것, 원하는 느낌" }] },
   { id: "hire", name: "공고 요청", photos: [], fields: [
     { k: "part", name: "모집 분야", pick: ["홀", "주방", "홀 / 주방"] }, { k: "rank", name: "직급" }, { k: "job", name: "담당 업무", long: true }, { k: "need", name: "지원 자격", long: true }, { k: "hours", name: "근무 시간" }, { k: "pay", name: "급여" }, { k: "contact", name: "입사 지원 담당자" }] },
 ];
 /** 무엇을 만드는지. 원문 양식에 없는 칸이라 form.make에 따로 담고, 여러 개면 쉼표로 잇는다 */
 export const MAKES = ["메뉴판", "POP", "티오더", "배너", "포스터", "SNS 이미지"];
 /** 매장에서 꼭 적을 칸. 나머지는 접어 둔다 */
-export const SHORT = ["tell", "sort", "when", "change", "part", "rank", "hours", "pay", "contact"];
+export const SHORT = ["what", "tell", "sort", "when", "change", "part", "rank", "hours", "pay", "contact"];
 export const makesOf = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 export type Answers = Record<string, string>;
 const COLS = ["used_for", "size", "copy"] as const;
@@ -31,13 +33,15 @@ export function split(id: string, v: Answers) {
 export function titleOf(id: string, v: Answers, menu = "") {
   const one = (s?: string) => (s ?? "").trim().split("\n")[0].slice(0, 50);
   if (id === "hire") return [one(v.part), one(v.rank), "채용 공고"].filter(Boolean).join(" ");
+  if (id === "shoot") return `촬영: ${one(v.what) || "메뉴"}`;
   if (id === "menu") return [one(v.sort) || "메뉴 변경", one(v.change)].filter(Boolean).join(": ");
   return one(v.point) || one(v.goal) || (one(v.used_for) ? `${one(v.used_for)} 디자인` : [one(menu), makesOf(v.make)[0]].filter(Boolean).join(" ") || "디자인 요청");
 }
 export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.ing && `재료 ${m.ing}`].filter(Boolean).join(" / ");
 
 const flat = (s: string) => s.replace(/\([^)]*\)/g, "").replace(/[\s*·•▶■□\-[\]]/g, "");
-const LABELS = FORMS.flatMap((f) => [...f.fields.map((x) => ({ f: f.id, k: x.k, key: flat(x.name) })), ...f.photos.map((p) => ({ f: f.id, k: "", key: flat(p.name) }))]);
+// 촬영 요청은 받은 글로 오는 양식이 없어 뺀다. ‘메모:’ 같은 흔한 말이 다른 양식의 글을 끊지 않게
+const LABELS = FORMS.filter((f) => f.id !== "shoot").flatMap((f) => [...f.fields.map((x) => ({ f: f.id, k: x.k, key: flat(x.name) })), ...f.photos.map((p) => ({ f: f.id, k: "", key: flat(p.name) }))]);
 /** 카톡으로 받은 양식 글을 칸으로 나눈다. ‘항목: 내용’ 줄을 찾고, 항목이 없는 줄은 앞 항목에 붙인다 */
 export function readForm(text: string): { id: string; v: Answers; shop: string } | null {
   const v: Record<string, Answers> = {}, hit: Record<string, number> = {}; let at: { f: string; k: string }[] = [], shop = "", make = "";

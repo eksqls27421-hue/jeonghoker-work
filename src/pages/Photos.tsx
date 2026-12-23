@@ -9,7 +9,7 @@ import { Blurry, lack, MIN_SHOTS, Shoot } from "./Shoot";
 /** menu는 같은 메뉴로 묶는 번호, 이름은 caption에 함께 적는다 */
 export type Pending = { slot: Slot; file: File; url: string; caption: string; menu?: number };
 /** 촬영 가이드에서 들고 오는 사진, 저장된 뒤 할 일 */
-export type Start = { files?: File[]; menu?: string; then?: () => void };
+export type Start = { files?: File[]; menu?: string; then?: () => void; /** 처음 고를 양식 */ form?: string };
 export const MAX_PHOTOS = 100;
 const images = (l: File[]) => l.filter((f) => f.type.startsWith("image/"));
 
