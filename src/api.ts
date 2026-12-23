@@ -93,14 +93,30 @@ export async function imageUrl(path: string, bucket = "designs") {
   return signedUrl;
 }
 
-export async function join(body: { code: string; login?: string; password?: string }) {
+async function account(body: object, token?: string) {
   const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/join`, {
-    method: "POST", headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_KEY }, body: JSON.stringify(body),
+    method: "POST", headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_KEY, ...(token && { Authorization: `Bearer ${token}` }) }, body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? "처리하지 못했어요.");
-  return j as { name?: string; role?: string; reset?: boolean; email?: string };
+  return j;
 }
+export const join = (body: { code: string; email?: string; phone?: string; password?: string }): Promise<{ name?: string; role?: string; reset?: boolean; email?: string }> => account(body);
+export type SignupOptions = { companies: { id: string; name: string }[]; stores: { id: string; name: string; company_id: string }[]; roles: { id: string; name: string; side: "hq" | "store" }[] };
+export const signupOptions = (): Promise<SignupOptions> => account({ action: "options" });
+export const signUp = (p: { name: string; phone: string; email: string; password: string; company: string; store: string; role: string; title: string }): Promise<{ email: string }> => account({ action: "signup", ...p });
+export async function changeEmail(email: string, password: string) {
+  await account({ action: "email", email, password }, (await db.auth.getSession()).data.session?.access_token);
+  await db.auth.refreshSession();
+}
+export type Signup = { user_id: string; name: string; email: string; phone: string; company_id: string; store_id: string | null; role_id: string; title: string; created_at: string };
+export const mySignup = async () => ok(await db.rpc("my_signup")) as { name: string; place: string; role: string } | null;
+export const loadSignups = async () => ok(await db.rpc("signups_waiting")) as Signup[];
+export const approve = async (p: { p_user: string; p_name: string; p_role: string; p_companies: string[]; p_stores: string[]; p_admin: boolean }) => { ok(await db.rpc("approve_signup", p)); };
+export const reject = async (p_user: string) => { ok(await db.rpc("reject_signup", { p_user })); };
+export type Card = { member_id: string; email: string; phone: string; title: string };
+export const loadCards = async () => ok(await db.rpc("member_cards")) as Card[];
+export const saveMyInfo = async (p_phone: string, p_title: string) => { ok(await db.rpc("save_my_info", { p_phone, p_title })); };
 export const invite = async (p: { p_name: string; p_role: string; p_companies: string[]; p_stores: string[]; p_admin: boolean }) => ok(await db.rpc("create_invite", p)) as string;
 export const resetCode = async (p_member: string) => ok(await db.rpc("create_reset", { p_member })) as string;
 export async function setActive(p_member: string, p_active: boolean) { ok(await db.rpc("set_member_active", { p_member, p_active })); }

@@ -1,0 +1,26 @@
+-- 가입 신청과 승인 검사 (boards.sql 다음에 같은 연결에서 실행)
+reset role;
+create function pg_temp.su(n text,r text,s text default null) returns void language plpgsql security definer as $$ declare u uuid; begin insert into auth.users(email) values(n||'@test.example') returning id into u;
+ perform public.start_signup(u,jsonb_build_object('name',n,'phone','010-1234-5678','role',r,'store',pg_temp.sid(s),'company','jhk','title','대리')); end $$;
+create function pg_temp.au(n text) returns uuid language sql security definer as $$ select id from auth.users where email=n||'@test.example' $$;
+create function pg_temp.asu(n text) returns void language plpgsql as $$ begin reset role; perform set_config('request.jwt.claims',json_build_object('sub',pg_temp.au(n))::text,false); set role authenticated; end $$;
+create function pg_temp.w() returns bigint language sql as $$ select count(*) from public.signups_waiting() $$;
+select pg_temp.su('신청직원','staff','대목'),pg_temp.su('신청대표','ceo'),pg_temp.su('신청점주','owner','대목'),pg_temp.su('신청타점','staff','해정집');
+select pg_temp.no('매장 없이 매장 직급 불가','select pg_temp.su(''x1'',''staff'')'); select pg_temp.no('번호 확인',$$select public.start_signup(pg_temp.au('신청직원'),'{"name":"a","phone":"12","role":"ceo","company":"jhk"}')$$);
+select pg_temp.asu('신청대표'); select pg_temp.is('승인 전 직원 안 보임',(select count(*) from public.members),0::bigint); select pg_temp.is('승인 전 업무 안 보임',(select count(*) from public.tasks),0::bigint); select pg_temp.is('승인 전 매장 안 보임',(select count(*) from public.stores),0::bigint);
+select pg_temp.is('내 신청 확인',public.my_signup()->>'role','대표'); select pg_temp.is('남의 신청 안 보임',pg_temp.w(),0::bigint); select pg_temp.is('연락처 안 보임',(select count(*) from public.member_cards()),0::bigint);
+select pg_temp.no('스스로 승인 불가',$$select public.approve_signup(pg_temp.au('신청대표'),'나','ceo')$$); select pg_temp.no('승인 전 정보 저장 불가',$$select public.save_my_info('01000000000','')$$);
+select pg_temp.no('신청서 직접 보기 불가','select 1 from private.signups'); select pg_temp.no('신청 함수 직접 부르기 불가','select public.start_signup(auth.uid(),''{}'')'); select pg_temp.no('번호 함수 직접 부르기 불가','select public.note_phone(auth.uid(),''01011112222'')');
+select pg_temp.be('점장'); select pg_temp.is('점장은 자기 매장 아래 직급만',(select string_agg(name,',') from public.signups_waiting()),'신청직원');
+select pg_temp.no('점장이 본사로 승인 불가',$$select public.approve_signup(pg_temp.au('신청직원'),'a','marketer','{jhk}')$$); select pg_temp.no('점장이 다른 매장으로 승인 불가',$$select public.approve_signup(pg_temp.au('신청직원'),'a','staff','{}',array[pg_temp.sid('해정집')])$$);
+select pg_temp.no('점장이 점주로 올리기 불가',$$select public.approve_signup(pg_temp.au('신청직원'),'a','owner','{}',array[pg_temp.sid('대목')])$$); select pg_temp.no('점장이 점주 신청 처리 불가',$$select public.approve_signup(pg_temp.au('신청점주'),'a','staff','{}',array[pg_temp.sid('대목')])$$);
+select pg_temp.no('점장이 다른 매장 거절 불가',$$select public.reject_signup(pg_temp.au('신청타점'))$$);
+select public.approve_signup(pg_temp.au('신청직원'),'신청직원','staff','{}',array[pg_temp.sid('대목')]); select pg_temp.is('승인하면 직원이 됨',(select role_id from public.members where name='신청직원'),'staff');
+select pg_temp.is('점장이 직원 번호 봄',(select phone||email||title from public.member_cards() where member_id=pg_temp.au('신청직원')),'01012345678신청직원@test.example대리'); select pg_temp.no('두 번 승인 불가',$$select public.approve_signup(pg_temp.au('신청직원'),'a','staff','{}',array[pg_temp.sid('대목')])$$);
+select pg_temp.no('직원이 된 사람은 거절로 못 지움',$$select public.reject_signup(pg_temp.au('신청직원'))$$);
+select pg_temp.be('마1'); select pg_temp.is('마케터는 신청 안 보임',pg_temp.w(),0::bigint); select pg_temp.is('마케터는 자기 연락처만',(select count(*) from public.member_cards()),1::bigint); select public.save_my_info('010 9999 8888','실장'); select pg_temp.is('내 정보 저장',(select phone||title from public.member_cards()),'01099998888실장');
+select pg_temp.be('대표'); select pg_temp.is('대표는 연락처 모두',(select count(*) from public.member_cards()),(select count(*) from public.members)); select pg_temp.is('관리자가 아닌 대표는 신청 처리 안 함',pg_temp.w(),0::bigint);
+select pg_temp.be('팀장'); select pg_temp.is('관리자는 신청 모두',pg_temp.w(),3::bigint); select public.reject_signup(pg_temp.au('신청대표')); select pg_temp.is('거절하면 계정도 지움',pg_temp.au('신청대표'),null::uuid);
+select public.approve_signup(pg_temp.au('신청점주'),'고친이름','marketer','{wefun}'); select pg_temp.is('적은 값이 아니라 고른 값으로',(select role_id||is_admin from public.members where name='고친이름'),'marketerfalse');
+select pg_temp.be('퇴사'); select pg_temp.is('정지된 사람은 연락처 안 보임',(select count(*) from public.member_cards()),0::bigint);
+reset role; set role anon; select pg_temp.no('로그인 없이 신청 목록 불가','select * from public.signups_waiting()'); select pg_temp.no('로그인 없이 선택지 직접 불가','select public.signup_options()'); reset role;

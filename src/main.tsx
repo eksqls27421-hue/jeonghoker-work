@@ -1,9 +1,10 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { db, loadBase, loadDay, loadRooms, loadTasks, loadWaiting, say, signOut, watch, type Base, type Detail, type ReportRow, type Room, type Task, type Topic, type Waiting } from "./api";
+import { db, loadBase, loadDay, loadRooms, loadSignups, loadTasks, loadWaiting, say, signOut, watch, type Base, type Detail, type ReportRow, type Room, type Signup, type Task, type Topic, type Waiting } from "./api";
 import { AppCtx, homeDay, inCo, myCompanies, type App } from "./lib";
 import { Home } from "./pages/Home";
-import { Join, Login } from "./pages/Login";
+import { Join, Login, SignUp, Waiting as WaitingPage } from "./pages/Login";
+import { Me } from "./pages/Me";
 import { Calendar, Design } from "./pages/More";
 import { People } from "./pages/People";
 import { Reports } from "./pages/Reports";
@@ -21,7 +22,7 @@ function Root() {
   useEffect(() => { const { data } = db.auth.onAuthStateChange((_e, s) => setUid(s?.user.id ?? null)); return () => data.subscription.unsubscribe(); }, []);
   if (page === "join" && arg) return <Join key={arg} code={arg} />;
   if (uid === undefined) return null;
-  return uid ? <Shell key={uid} uid={uid} page={page} arg={arg} /> : <Login />;
+  return uid ? <Shell key={uid} uid={uid} page={page} arg={arg} /> : page === "signup" ? <SignUp /> : <Login />;
 }
 
 const CO_KEY = "work-app-company";
@@ -31,12 +32,12 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   const [picked, setPicked] = useState(savedCo);
   const setCo = useCallback((id: string) => { setPicked(id); try { localStorage.setItem(CO_KEY, id); } catch { /* 저장이 막혀도 이번 화면에서는 동작 */ } }, []);
   const [base, setBase] = useState<Base | null>(), [tasks, setTasks] = useState<Task[]>([]), [err, setErr] = useState(""), [toast, setToast] = useState("");
-  const [rooms, setRooms] = useState<Room[]>([]), [dayRows, setDayRows] = useState<ReportRow[]>([]), [waiting, setWaiting] = useState<Waiting[]>([]), [tick, setTick] = useState({ tasks: 0, rooms: 0, reports: 0, spend: 0 }), [more, setMore] = useState(false);
+  const [rooms, setRooms] = useState<Room[]>([]), [dayRows, setDayRows] = useState<ReportRow[]>([]), [waiting, setWaiting] = useState<Waiting[]>([]), [signups, setSignups] = useState<Signup[]>([]), [tick, setTick] = useState({ tasks: 0, rooms: 0, reports: 0, spend: 0 }), [more, setMore] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null), [form, setForm] = useState<{ t?: Partial<Task>; d?: Detail } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const guard = useCallback(async (f: () => Promise<void>) => { try { await f(); setErr(""); } catch (e) { setErr(say(e)); } }, []);
   const reload = useCallback(() => guard(async () => setTasks(await loadTasks())), [guard]), reloadRooms = useCallback(() => guard(async () => setRooms(await loadRooms())), [guard]), reloadSpend = useCallback(() => guard(async () => setWaiting(await loadWaiting())), [guard]);
   const reloadDay = useCallback((b: Base) => guard(async () => setDayRows(b.role.can_report || b.role.see_report ? await loadDay(homeDay(b)) : [])), [guard]), baseRef = useRef<Base | null>(null);
-  const reloadAll = useCallback(() => guard(async () => { const b = await loadBase(uid); baseRef.current = b; if (b) { const [t, r, w] = await Promise.all([loadTasks(), loadRooms(), loadWaiting(), reloadDay(b)]); setTasks(t); setRooms(r); setWaiting(w); } setBase(b); }), [uid, guard, reloadDay]);
+  const reloadAll = useCallback(() => guard(async () => { const b = await loadBase(uid); baseRef.current = b; if (b) { const [t, r, w, s] = await Promise.all([loadTasks(), loadRooms(), loadWaiting(), b.me.is_admin || b.role.can_invite_store ? loadSignups() : [], reloadDay(b)]); setTasks(t); setRooms(r); setWaiting(w); setSignups(s); } setBase(b); }), [uid, guard, reloadDay]);
   useEffect(() => {
     void reloadAll();
     const bump = (t: Topic) => setTick((x) => ({ ...x, [t]: x[t] + 1 }));
@@ -59,25 +60,25 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   const app = useMemo<App | null>(() => {
     if (!base) return null;
     const cos = base.role.side === "hq" ? myCompanies(base) : [], co = cos.length > 1 && cos.some((c) => c.id === picked) ? picked : "";
-    return { ...base, tasks: co ? tasks.filter((t) => t.company_id === co) : tasks, rooms, dayRows, waiting, tick, co, setCo, reload: reloadAll, reloadRooms, reloadSpend, run, quick, open: setOpenId, create: (t) => { setOpenId(null); setForm({ t: co ? { company_id: co, ...t } : t }); } };
-  }, [base, tasks, rooms, dayRows, waiting, tick, picked, setCo, reloadAll, reloadRooms, reloadSpend, run, quick]);
+    return { ...base, tasks: co ? tasks.filter((t) => t.company_id === co) : tasks, rooms, dayRows, waiting, signups, tick, co, setCo, reload: reloadAll, reloadRooms, reloadSpend, run, quick, open: setOpenId, create: (t) => { setOpenId(null); setForm({ t: co ? { company_id: co, ...t } : t }); } };
+  }, [base, tasks, rooms, dayRows, waiting, signups, tick, picked, setCo, reloadAll, reloadRooms, reloadSpend, run, quick]);
   if (base === undefined) return <p className="empty center">{err ? <>{err} <button onClick={() => void reloadAll()}>다시 시도</button></> : "불러오는 중"}</p>;
-  if (!app) return <div className="login"><div><h1>쓸 수 없는 계정이에요</h1><p>이용이 정지됐거나 아직 초대되지 않았어요. 본사 관리자에게 물어봐 주세요.</p><button onClick={() => void signOut()}>로그아웃</button></div></div>;
+  if (!app) return <WaitingPage again={reloadAll} />;
   const r = app.role, cos = r.side === "hq" ? myCompanies(app) : [], unread = tasks.reduce((n, t) => n + t.unread, 0) + rooms.reduce((n, x) => n + (x.muted ? 0 : x.unread), 0), stuck = r.see_paid ? waiting.filter((w) => w.status === 0 && inCo(app, w.company_id)).length : waiting.filter((w) => w.status === 2 && w.created_by === app.me.id).length;
   // 휴대폰에서는 앞의 네 개가 아래에 보이고 나머지는 ‘더보기’에 들어간다
   const nav = [["", "오늘"], ["chat", "대화"], r.see_design && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.see_all || r.see_company || (r.side === "store" && r.chat_st)) && ["shops", "지점"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
-  const want = page === "spend" ? "pay" : page, at = nav.some(([k]) => k === want) ? want : "", cur = tasks.find((t) => t.id === openId);
+  const want = page === "spend" ? "pay" : page, at = want === "me" || nav.some(([k]) => k === want) ? want : "", cur = tasks.find((t) => t.id === openId);
   return (
     <AppCtx.Provider value={app}>
       <div className="shell">
-        <nav aria-label="메뉴" className={more ? "open" : ""}><b className="brand"><img src="./icon.svg" alt="" width="34" height="34" />정호커<br />업무 어플</b>{nav.map(([k, n], i) => <a key={k} href={`#/${k}`} className={i > 3 && nav.length > 5 ? "extra" : ""} aria-current={at === k ? "page" : undefined} onClick={() => setMore(false)}>{n}{k === "chat" && unread > 0 && <em className="count">{unread > 99 ? "99+" : unread}</em>}{k === "pay" && stuck > 0 && <em className="count">{stuck}</em>}</a>)}{nav.length > 5 && <button className="morebtn" aria-expanded={more} aria-current={nav.findIndex(([k]) => k === at) > 3 ? "page" : undefined} onClick={() => setMore(!more)}>{more ? "접기" : "더보기"}</button>}<span className="myself">{app.me.name} · {r.name}<button onClick={() => void signOut()}>로그아웃</button></span></nav>
+        <nav aria-label="메뉴" className={more ? "open" : ""}><b className="brand"><img src="./icon.svg" alt="" width="34" height="34" />정호커<br />업무 어플</b>{nav.map(([k, n], i) => <a key={k} href={`#/${k}`} className={i > 3 && nav.length > 5 ? "extra" : ""} aria-current={at === k ? "page" : undefined} onClick={() => setMore(false)}>{n}{k === "chat" && unread > 0 && <em className="count">{unread > 99 ? "99+" : unread}</em>}{k === "pay" && stuck > 0 && <em className="count">{stuck}</em>}{k === "people" && signups.length > 0 && <em className="count">{signups.length}</em>}</a>)}{nav.length > 5 && <button className="morebtn" aria-expanded={more} aria-current={nav.findIndex(([k]) => k === at) > 3 ? "page" : undefined} onClick={() => setMore(!more)}>{more ? "접기" : "더보기"}</button>}<span className="myself"><a href="#/me" aria-current={at === "me" ? "page" : undefined}>{app.me.name} · {r.name}</a><button onClick={() => void signOut()}>로그아웃</button></span></nav>
         <main>{err && <p className="alert" role="alert">{err}</p>}
-          {cos.length > 1 && at !== "people" && <div className="cobar" role="group" aria-label="회사 고르기">{[{ id: "", name: "전체" }, ...cos].map((c) => {
+          {cos.length > 1 && at !== "people" && at !== "me" && <div className="cobar" role="group" aria-label="회사 고르기">{[{ id: "", name: "전체" }, ...cos].map((c) => {
             const n = c.id ? tasks.filter((t) => t.company_id === c.id && t.unread > 0).length : 0;
             return <button key={c.id} aria-pressed={app.co === c.id} onClick={() => setCo(c.id)}>{c.name}{n > 0 && <em className="count" aria-label={`새 대화 있는 업무 ${n}건`}>{n}</em>}</button>;
           })}</div>}
-          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : <People />}
-          <p className="mobileme">{app.me.name} · {r.name} <button onClick={() => void signOut()}>로그아웃</button></p></main>
+          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : at === "me" ? <Me /> : <People />}
+          <p className="mobileme"><a href="#/me">{app.me.name} · {r.name} (내 정보)</a> <button onClick={() => void signOut()}>로그아웃</button></p></main>
       </div>
       {cur && !form && <TaskSheet key={cur.id} t={cur} onClose={() => setOpenId(null)} onEdit={(d) => setForm({ t: cur, d })} />}
       {form && <TaskForm {...form} onClose={() => setForm(null)} />}
