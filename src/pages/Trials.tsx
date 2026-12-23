@@ -3,8 +3,8 @@ import { loadTrials, loadVisitDays, loadVisits, say, type DayVisit, type Trial, 
 import { dayKey, fmtDay, fmtTime, hm, inCo, useApp } from "../lib";
 import { Fold, Sheet } from "../ui";
 
-export const TRIAL = { trial: "체험단", wanghong: "왕홍" };
-/** 기간 안의 체험단 방문. 못 읽으면 빈 목록 */
+export const TRIAL = { trial: "체험단", wanghong: "왕홍", mukstar: "먹스타" };
+/** 기간 안의 먹스타·체험단 방문. 못 읽으면 빈 목록 */
 export function useVisits(from: string, to: string) {
   const a = useApp(), [l, set] = useState<DayVisit[]>([]);
   useEffect(() => { let on = true; loadVisitDays(from, to).then((x) => on && set(x), () => on && set([])); return () => { on = false; }; }, [from, to, a.tick.rooms]);
@@ -14,19 +14,20 @@ export const VisitRows = ({ l }: { l: DayVisit[] }) => <>{l.map((v) => <a key={v
 
 /** 매장마다 한 줄 요약, 누르면 예약 전체 */
 export function Trials() {
-  const a = useApp(), [all, setAll] = useState<Trial[]>(), [err, setErr] = useState(""), [open, setOpen] = useState<Trial | null>(null);
+  const a = useApp(), [all, setAll] = useState<Trial[]>(), [err, setErr] = useState(""), [open, setOpen] = useState<Trial | null>(null), [only, setOnly] = useState<"" | Trial["kind"]>("");
   const load = () => { loadTrials().then((x) => { setAll(x); setErr(""); }, (e) => setErr(say(e))); };
   useEffect(() => { load(); const f = () => { if (!document.hidden) load(); }; document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f); }, []);
   if (err) return <p className="alert" role="alert">{err} <button onClick={load}>다시 시도</button></p>;
   if (!all) return <p className="empty">불러오는 중</p>;
-  const l = all.filter((t) => inCo(a, t.company_id)), on = l.filter((t) => t.active), off = l.filter((t) => !t.active), at = l.map((t) => t.synced_at).filter(Boolean).sort().at(-1), sum = (k: "booked" | "visited" | "posted") => on.reduce((n, t) => n + t[k], 0);
+  const mine = all.filter((t) => inCo(a, t.company_id) && (t.kind !== "mukstar" || t.booked > 0)), kinds = (["mukstar", "trial", "wanghong"] as const).filter((k) => mine.some((t) => t.kind === k)), l = mine.filter((t) => !only || t.kind === only), on = l.filter((t) => t.active), off = l.filter((t) => !t.active), at = l.map((t) => t.synced_at).filter(Boolean).sort().at(-1), sum = (k: "booked" | "visited" | "posted") => on.reduce((n, t) => n + t[k], 0);
   const cos = a.companies.filter((c) => on.some((t) => t.company_id === c.id));
-  const row = (t: Trial) => <button key={t.id} className="row" onClick={() => setOpen(t)}><span className="rowt"><b>{t.name}</b><small>예약 {t.booked} · 방문 {t.visited} · 업로드 {t.posted}{t.noshow > 0 && ` · 노쇼 ${t.noshow}`}{t.next_at && ` · 다음 ${fmtTime(t.next_at)}`}</small></span><em className={`tag ${t.kind === "wanghong" ? "peach" : "sky"}`}>{TRIAL[t.kind]}</em></button>;
-  if (!l.length) return <section className="panel"><p className="empty">아직 체험단이 없어요.{a.me.is_admin && <> <a href="#/people">직원 화면의 ‘자동 연결’</a>에서 시트를 이으면 여기에 보여요.</>}</p></section>;
+  const row = (t: Trial) => <button key={t.id} className="row" onClick={() => setOpen(t)}><span className="rowt"><b>{t.name}</b><small>예약 {t.booked} · 방문 {t.visited} · 업로드 {t.posted}{t.noshow > 0 && ` · 노쇼 ${t.noshow}`}{t.next_at && ` · 다음 ${fmtTime(t.next_at)}`}</small></span><em className={`tag ${{ trial: "sky", wanghong: "peach", mukstar: "lilac" }[t.kind]}`}>{TRIAL[t.kind]}</em></button>;
+  if (!mine.length) return <section className="panel"><p className="empty">아직 먹스타나 체험단이 없어요.{a.me.is_admin && <> <a href="#/people">직원 화면의 ‘자동 연결’</a>에서 시트를 이으면 여기에 보여요.</>}</p></section>;
   return <>
+    {kinds.length > 1 && <div className="chips" role="group" aria-label="종류"><button aria-pressed={!only} onClick={() => setOnly("")}>모두</button>{kinds.map((k) => <button key={k} aria-pressed={only === k} onClick={() => setOnly(k)}>{TRIAL[k]}</button>)}</div>}
     <div className="tiles see"><div className="tile sky"><span>진행 중</span><strong className="mid">{on.length}개</strong><small>예약 {sum("booked")}팀</small></div><div className="tile mint"><span>방문 완료</span><strong className="mid">{sum("visited")}팀</strong><small>업로드 {sum("posted")}팀</small></div></div>
     {cos.map((c) => <section key={c.id} className="panel slim">{cos.length > 1 && <h2>{c.name}</h2>}{on.filter((t) => t.company_id === c.id).map(row)}</section>)}
-    {off.length > 0 && <section className="panel slim"><Fold title="끝난 체험단" sum={`${off.length}개`}>{off.map(row)}</Fold></section>}
+    {off.length > 0 && <section className="panel slim"><Fold title="끝난 것" sum={`${off.length}개`}>{off.map(row)}</Fold></section>}
     {at && <p className="hint">{fmtTime(at)} 시트 기준이에요. 예약은 시트에서 고치면 여기에도 바뀌어요.</p>}
     {open && <Sheet label={`${open.name} ${TRIAL[open.kind]}`} onClose={() => setOpen(null)}><Detail t={open} onClose={() => setOpen(null)} /></Sheet>}
   </>;
@@ -47,4 +48,4 @@ function Detail({ t, onClose }: { t: Trial; onClose: () => void }) {
         {is("cancel").length > 0 && <Fold title="취소" sum={`${is("cancel").length}팀`}><List l={is("cancel")} day /></Fold>}</section></>}
     {t.url && <p><a href={t.url} target="_blank" rel="noreferrer">구글 시트 열기</a></p>}</>;
 }
-const List = ({ l, day }: { l: Visit[]; day?: boolean }) => <ul className="guests visits">{l.map((v) => <li key={v.key}><b>{!v.visit_at ? "미정" : day ? fmtTime(v.visit_at) : hm(v.visit_at)}</b><span><b>{v.name}</b>{v.followers && <small> 팔로워 {v.followers}</small>}{v.offer && <small className="q">{v.offer}</small>}{v.note && <small className="q">{v.note}</small>}{v.post_url && <a href={v.post_url} target="_blank" rel="noreferrer">샤오홍슈</a>} {v.review_url && <a href={v.review_url} target="_blank" rel="noreferrer">따종</a>}</span><span className="pp">{v.people}</span></li>)}</ul>;
+const List = ({ l, day }: { l: Visit[]; day?: boolean }) => <ul className="guests visits">{l.map((v) => <li key={v.key}><b>{!v.visit_at ? "미정" : day ? fmtTime(v.visit_at) : hm(v.visit_at)}</b><span><b>{v.link ? <a className="plain" href={v.link} target="_blank" rel="noreferrer">{v.name}</a> : v.name}</b>{v.followers && <small> 팔로워 {v.followers}</small>}{v.offer && <small className="q">{v.offer}</small>}{v.note && <small className="q">{v.note}</small>}{v.post_url && <a href={v.post_url} target="_blank" rel="noreferrer">{v.link ? "올라온 영상" : "샤오홍슈"}</a>} {v.review_url && <a href={v.review_url} target="_blank" rel="noreferrer">{v.link ? "다른 업로드" : "따종"}</a>}</span><span className="pp">{v.people}</span></li>)}</ul>;

@@ -1,10 +1,10 @@
 /**
- * 체험단 시트 → 정호커 업무 어플
+ * 먹스타·체험단 시트 → 정호커 업무 어플
  * 시트는 읽기만 하고 고치지 않아요. 예산과 비용 칸은 보내지 않아요.
  * 처음 한 번: 위쪽 함수 목록에서 start를 고르고 실행 → 권한 허용. 그 뒤로는 30분마다 저절로 돌아요.
  * 그만하려면: stop을 실행해요.
  */
-const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__";
+const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__", MUK = "__MUK__";
 const TZ = "Asia/Seoul";
 
 function start() {
@@ -34,6 +34,7 @@ function send() {
       if (!l.active) ended.push(l.id);
     } catch (e) { console.warn(l.name + ": " + e.message); }   // 못 읽은 목록은 rows 없이 보내 어플의 예전 내용을 그대로 둔다
   }
+  if (MUK) try { lists.push(...readMukstar(new Date())); } catch (e) { console.warn("먹스타: " + e.message); }
   const body = lists.map(({ id, name, kind, active, goal, offer, url, rows }) => ({ id, name, kind, active, goal, offer, url, rows }));
   const r = UrlFetchApp.fetch(APP + "/rest/v1/rpc/push_trials", { method: "post", contentType: "application/json", headers: { apikey: APP_KEY }, payload: JSON.stringify({ p_key: SECRET, p_lists: body }), muteHttpExceptions: true });
   if (r.getResponseCode() >= 300) throw new Error("어플이 받지 못했어요: " + r.getContentText().slice(0, 300));
@@ -89,6 +90,28 @@ function readTab(v, now) {
   // 줄 순서가 바뀌어도 같은 예약으로 알아보게 이름으로 짝짓는다. 이름이 같으면 몇 번째인지로 나눈다
   const seen = {};
   return { offer, rows: live.concat(gone).map((x) => { seen[x.name] = (seen[x.name] || 0) + 1; return Object.assign({ key: x.name + "#" + seen[x.name] }, x); }) };
+}
+/** 먹스타 일정 탭: 지점마다 목록 하나. 날짜가 아직 없는 줄과 비용 칸은 보내지 않는다 */
+function readMukstar(now) {
+  const file = SpreadsheetApp.openById(MUK), v = file.getSheetByName("먹스타 일정").getDataRange().getDisplayValues(), url = "https://docs.google.com/spreadsheets/d/" + MUK + "/edit";
+  const head = v.findIndex((r) => r.some((x) => squash(x) === "방문일") && r.some((x) => squash(x) === "계정명"));
+  if (head < 0) throw new Error("제목 줄을 찾지 못했어요");
+  const h = v[head].map(squash), col = (w) => h.findIndex((x) => x.includes(w)), c = { day: col("방문일"), time: col("시간"), store: col("지점"), from: col("국가"), name: col("계정명"), link: col("인스타그램URL"), people: col("인원"), what: col("콘텐츠"), post: col("업로드URL"), menu: col("촬영메뉴"), note: col("특이사항"), more: col("타플랫폼") };
+  const get = (r, i) => (i < 0 ? "" : String(r[i] || "").trim()), urls = (s) => (s.match(/https?:\/\/[^\s"'<>\u3000-\u9fff]+/g) || []).map((x) => x.replace(/^http:/, "https:").split("?")[0]);
+  const lists = new Map(), add = (store) => { if (!lists.has(store)) lists.set(store, { id: "muk:" + store, name: store, kind: "mukstar", active: true, goal: "", offer: "", url, rows: [] }); return lists.get(store).rows; };
+  // 설정 탭의 지점은 예약이 없어도 목록을 둔다. 그래야 마지막 예약이 빠졌을 때 취소로 알린다
+  const set = file.getSheetByName("설정·월별집계");
+  if (set) { const s = set.getDataRange().getDisplayValues(); if (squash(s[0][0]) === "지점") for (const r of s.slice(1)) { if (!r[0].trim() || !r.some((x) => fileId(x))) break; add(r[0].trim()); } }
+  for (const r of v.slice(head + 1)) {
+    const store = get(r, c.store), name = get(r, c.name), d = get(r, c.day).match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/), t = get(r, c.time).match(/(\d{1,2})\s*[:시]\s*(\d{1,2})?/), two = (x) => String(x || 0).padStart(2, "0");
+    if (!store || !name || !d) continue;
+    const at = d[1] + "-" + two(d[2]) + "-" + two(d[3]) + "T" + (t ? two(t[1]) + ":" + two(t[2]) : "00:00") + ":00+09:00", past = new Date(at) < now - 2 * 36e5, up = urls(get(r, c.post)), people = get(r, c.people), raw = get(r, c.note), note = /금액|비용|VAT|\d\s*만?\s*원/i.test(raw) ? "" : raw;
+    if (isNaN(new Date(at))) continue;
+    add(store).push({ name, followers: "", visit_at: at, offer: [get(r, c.from), get(r, c.what)].filter(Boolean).join(" · "), people: /^\d+$/.test(people) ? people + "인" : people, note: [get(r, c.menu) && "촬영 메뉴: " + get(r, c.menu), !t && "시간 미정", note].filter(Boolean).join("\n"), state: /취소/.test(raw) ? "cancel" : /노쇼/.test(raw) ? "noshow" : past ? "done" : "wait", post_url: up[0] || "", review_url: up[1] || urls(get(r, c.more))[0] || "", link: urls(get(r, c.link))[0] || "" });
+  }
+  // 같은 계정이 여러 번 오면 날짜 순서로 짝짓는다
+  for (const l of lists.values()) { const seen = {}; l.rows.sort((a, b) => new Date(a.visit_at) - new Date(b.visit_at)).forEach((x, i) => { x.no = i + 1; seen[x.name] = (seen[x.name] || 0) + 1; x.key = x.name + "#" + seen[x.name]; }); }
+  return [...lists.values()];
 }
 /** "12.29 19:30", "12월 29일 19시 30분" → 시각. 해는 오늘과 가장 가까운 쪽 */
 function visitAt(s, now) {

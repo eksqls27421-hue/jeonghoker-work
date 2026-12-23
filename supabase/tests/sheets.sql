@@ -43,6 +43,11 @@ select pg_temp.no('직접 고치기 불가','update public.trial_visits set name
 -- 목록에서 빠지면 끝난 것으로
 select pg_temp.api(); select public.push_trials((select v from k),jsonb_build_array(pg_temp.lst('L1','대목 2차',null))); reset role; select pg_temp.is('빠진 목록은 끝남',(select string_agg(active::text,',' order by id) from public.trial_lists),'true,false');
 
+-- 먹스타: 같은 길로 받고, 계정 주소도 받는다
+select pg_temp.api(); select pg_temp.is('먹스타 받기',(select public.push_trials((select v from k),jsonb_build_array(pg_temp.lst('muk:대목','대목',jsonb_build_array(pg_temp.row('바',30)||'{"offer":"일본 · 릴스","link":"https://www.instagram.com/x/"}'))||'{"kind":"mukstar"}')))->'bad','[]'::jsonb);
+select public.push_trials((select v from k),jsonb_build_array(pg_temp.lst('muk:대목','대목','[]')||'{"kind":"mukstar"}')); reset role; select pg_temp.is('마지막 먹스타 취소 알림',(select pg_temp.sent()) ~ '^대목 먹스타 취소 1\|취소: .*바 2인\|',true);
+select pg_temp.api(); select public.push_trials((select v from k),jsonb_build_array(pg_temp.lst('muk:대목','대목',jsonb_build_array(pg_temp.row('바',30)||'{"link":"javascript:x"}'))||'{"kind":"mukstar"}')); reset role; select pg_temp.is('이상한 계정 주소 버림',(select link from public.trial_visits where list_id='muk:대목'),''); select pg_temp.is('먹스타 새 예약 알림',(select pg_temp.sent()) ~ '^대목 먹스타 새 예약 1\|',true);
+
 -- 새 열쇠를 만들면 예전 것은 못 쓴다
 select pg_temp.be('팀장'); select public.trial_setup(); select pg_temp.api(); select pg_temp.no('예전 열쇠 불가','select public.push_trials((select v from k),''[{}]'')'); reset role;
 
