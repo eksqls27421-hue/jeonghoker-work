@@ -99,8 +99,15 @@ export async function uploadDesign(task: number, file: File) {
 /** 디자인 업무마다 고른 제작물 종류 */
 export const loadMakes = async () => Object.fromEntries((ok(await db.from("design_briefs").select("task_id,make:form->>make").not("form->>make", "is", null).order("task_id", { ascending: false })) as { task_id: number; make: string }[]).map((x) => [x.task_id, x.make])) as Record<number, string>;
 export const loadChanges = async () => ok(await db.rpc("unseen_changes")) as number[];
-export type Seen = { member_id: string; seen_at: string | null };
-export const loadSeen = async (p_task: number) => ok(await db.rpc("change_seen", { p_task })) as Seen[];
+/** 업무·보고·리뷰에 붙는 확인·이모티콘·중요 표시 요약. ref는 번호나 '매장:날짜' */
+export type Note = { kind: "task" | "report" | "voc"; ref: string; store_id: string | null; day: string | null; part: Part | null; seen: number; emojis: string[]; fresh: boolean; star: boolean };
+export const loadNotes = async () => new Map((ok(await db.rpc("item_notes").limit(3000)) as Note[]).map((n) => [`${n.kind}:${n.ref}`, n]));
+/** 볼 수 있는 사람마다 본 때. 아직 안 봤으면 seen_at이 비어 있다 */
+export type Person = { member_id: string; seen_at: string | null; emoji: string };
+export const itemPeople = async (p_kind: Note["kind"], p_ref: string) => ok(await db.rpc("item_people", { p_kind, p_ref })) as Person[];
+export async function markItem(p_kind: Note["kind"], p_ref: string) { ok(await db.rpc("mark_item", { p_kind, p_ref })); }
+export async function cheerItem(p_kind: Note["kind"], p_ref: string, p_emoji: string) { ok(await db.rpc("cheer_item", { p_kind, p_ref, p_emoji })); }
+export async function starItem(p_kind: Note["kind"], p_ref: string, p_on: boolean) { ok(await db.rpc("star_item", { p_kind, p_ref, p_on })); }
 export const saveMenu = async (p_task: number, p_items: MenuItem[]) => { ok(await db.rpc("save_menu", { p_task, p_items })); };
 /** 매장이 화면에서 본 내용 그대로일 때만 확인으로 남는다 */
 export const checkMenu = async (p_task: number, p_items: MenuItem[]) => { ok(await db.rpc("check_menu", { p_task, p_items })); };
@@ -269,7 +276,6 @@ export async function saveReport(id: number | null, key: { part: Part; day: stri
   return (ok(r) as { id: number }).id;
 }
 export async function commentReport(report_id: number, body: string) { ok(await db.from("report_comments").insert({ report_id, body })); }
-export async function checkReport(report_id: number, on: boolean, uid: string) { ok(on ? await db.from("report_checks").insert({ report_id }) : await db.from("report_checks").delete().eq("report_id", report_id).eq("member_id", uid)); }
 
 // ── 지출 ─────────────────────────────────────────────
 export type Expense = {
@@ -313,8 +319,8 @@ export async function signOut() {
   await db.auth.signOut({ scope: "local" });
 }
 
-export type Topic = "tasks" | "rooms" | "reports" | "spend";
-const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"] };
+export type Topic = "tasks" | "rooms" | "reports" | "spend" | "notes";
+const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"], notes: ["item_marks", "voc_posts", "events"] };
 export function watch(onChange: (t: Topic) => void, onBack: () => void) {
   if (DEMO) return () => {};
   const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
@@ -329,7 +335,11 @@ export function watch(onChange: (t: Topic) => void, onBack: () => void) {
 // ── 지점 현황: 예약·리뷰·본사가 적은 매출·날씨 ─────────────────
 export type BoardKind = "book" | "voc" | "sales" | "weather";
 export type Board<T = Record<string, unknown>> = { store_id: string | null; day: string; kind: BoardKind; data: T; updated_by: string; updated_at: string };
-export const loadBoards = async (days: string[], kinds: BoardKind[]) => ok(await db.from("boards").select("store_id,day,kind,data,updated_by,updated_at").in("day", days).in("kind", kinds)) as Board[];
+/** 직원·알바는 예약을 연락처 없이 따로 받는다 (서버가 원본을 막는다) */
+export const loadBoards = async (days: string[], kinds: BoardKind[]) => {
+  const [l, mine] = await Promise.all([db.from("boards").select("store_id,day,kind,data,updated_by,updated_at").in("day", days).in("kind", kinds), kinds.includes("book") ? db.rpc("my_books", { p_days: days }) : null]);
+  return [...(ok(l) as Board[]), ...(mine ? (ok(mine) as Board[]) : [])];
+};
 /** 오전·오후 날씨. w 하늘 상태, t 평균 기온, h 비나 눈이 온 시간 수 */
 export type Half = { w: "clear" | "partly" | "cloudy" | "fog" | "rain" | "snow" | "sleet"; t: number; h: number };
 export type Sky = Record<string, { am?: Half; pm?: Half }>;
@@ -345,7 +355,7 @@ export async function loadSky(days: string[]): Promise<Record<string, Sky>> {
   return Object.fromEntries(days.map((d) => [d, skies.get(d)?.sky ?? {}]));
 }
 export async function saveBoard(p_store: string | null, p_day: string, p_kind: BoardKind, p_data: object) { ok(await db.rpc("save_board", { p_store, p_day, p_kind, p_data })); }
-export type VocPost = { id: number; store_id: string; day: string; kind: "voice" | "action"; author: string; body: string; created_at: string; edited_at: string | null };
+export type VocPost = { id: number; store_id: string; day: string; kind: "voice" | "action" | "reply"; author: string; body: string; created_at: string; edited_at: string | null };
 export const loadVocPosts = async (day: string) => ok(await db.from("voc_posts").select("*").eq("day", day).order("created_at")) as VocPost[];
 export async function saveVoc(p_id: number | null, p_store: string, p_day: string, p_kind: VocPost["kind"], p_body: string) { ok(await db.rpc("save_voc", { p_id, p_store, p_day, p_kind, p_body })); }
 export async function dropVoc(p_id: number) { ok(await db.rpc("drop_voc", { p_id })); }
@@ -353,14 +363,25 @@ export async function dropVoc(p_id: number) { ok(await db.rpc("drop_voc", { p_id
 // ── 체험단: 구글 시트에서 들어온다. 여기서는 보기만 한다 ─────────────
 export type Trial = { id: string; name: string; kind: "trial" | "wanghong" | "mukstar"; company_id: string; store_id: string | null; active: boolean; goal: string; offer: string; url: string; synced_at: string | null; booked: number; visited: number; posted: number; noshow: number; next_at: string | null };
 export type Visit = { list_id: string; key: string; no: number | null; name: string; followers: string; visit_at: string | null; offer: string; people: string; note: string; state: "wait" | "done" | "noshow" | "cancel"; post_url: string; review_url: string; link: string };
-export type DayVisit = Pick<Visit, "list_id" | "key" | "name" | "visit_at" | "people" | "state"> & { list: Pick<Trial, "name" | "kind" | "company_id"> };
+export type DayVisit = Pick<Visit, "list_id" | "key" | "name" | "visit_at" | "people" | "state"> & { list: Pick<Trial, "name" | "kind" | "company_id" | "store_id"> };
 export const loadTrials = async () => ok(await db.rpc("trial_summary")) as Trial[];
 export const loadVisits = async (list: string) => ok(await db.from("trial_visits").select("*").eq("list_id", list).order("visit_at", { nullsFirst: false })) as Visit[];
 /** from일부터 to일 앞까지의 방문. 취소는 빼고 */
-export const loadVisitDays = async (from: string, to: string) => ok(await db.from("trial_visits").select("list_id,key,name,visit_at,people,state,list:trial_lists!inner(name,kind,company_id)").gte("visit_at", `${from}T00:00:00+09:00`).lt("visit_at", `${to}T00:00:00+09:00`).neq("state", "cancel").order("visit_at")) as unknown as DayVisit[];
+export const loadVisitDays = async (from: string, to: string) => ok(await db.from("trial_visits").select("list_id,key,name,visit_at,people,state,list:trial_lists!inner(name,kind,company_id,store_id)").gte("visit_at", `${from}T00:00:00+09:00`).lt("visit_at", `${to}T00:00:00+09:00`).neq("state", "cancel").order("visit_at")) as unknown as DayVisit[];
 export type LinkState = { key: boolean; ready: boolean; trials: string | null; lists: number; collect: boolean; boards: string | null };
 export const linkState = async () => ok(await db.rpc("sheet_status")) as LinkState;
 export const trialSetup = async (p_master: string, p_bot: string, p_muk: string) => ok(await db.rpc("trial_setup", { p_master, p_bot, p_muk })) as { need?: boolean; key: string; master: string; bot: string; muk: string };
 export type SiteLogin = { store_id: string; site: string; ok: boolean; checked_at: string };
 export const loadLogins = async () => ok(await db.from("site_logins").select("*")) as SiteLogin[];
 export const collectSetup = async () => ok(await db.rpc("collect_setup")) as string;
+
+// ── 함께 쓰는 달력 ─────────────────────────────────────
+export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "etc"; title: string; day: string; at: string | null; repeat: "" | "week" | "month"; until: string | null; memo: string; everyone: boolean; people: string[]; stores: string[]; companies: string[]; created_by: string };
+/** 그 기간에 걸칠 수 있는 일정. 반복은 화면에서 펼친다 */
+export const loadEvents = async (from: string, to: string) => ok(await db.from("events").select("*").lte("day", to).or(`and(repeat.eq.,day.gte.${from}),and(repeat.neq.,until.is.null),and(repeat.neq.,until.gte.${from})`)) as PlanEvent[];
+export const saveEvent = async (p: Omit<PlanEvent, "id" | "created_by"> & { id?: number }) => ok(await db.rpc("save_event", { p })) as number;
+export async function dropEvent(p_id: number) { ok(await db.rpc("drop_event", { p_id })); }
+export type ShootDay = { id: number; title: string; kind: string; company_id: string; store_id: string | null; visit_at: string; status: number };
+export const loadShoots = async (p_from: string, p_to: string) => ok(await db.rpc("shoots", { p_from, p_to })) as ShootDay[];
+/** 메뉴 변경 요청에 적은 적용일(글자 그대로) */
+export const loadMenuDays = async () => ok(await db.from("design_briefs").select("task_id,when:form->>when").eq("form->>type", "menu")) as { task_id: number; when: string | null }[];

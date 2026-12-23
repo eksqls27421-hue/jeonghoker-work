@@ -4,7 +4,7 @@ import { dayKey, fmtDay, fmtTime, hm, nameOf, roleOf, roomName, roomWho, storeCo
 import { FileLink, Fold, Long, Picture, Sheet, useDrop } from "../ui";
 import { PeoplePick } from "./Rooms";
 
-const EMOJI = ["👍", "❤️", "😆", "😮", "😢", "✅"];
+import { EMOJI } from "../marks";
 const gist = (q: Quote) => (q.deleted ? "지운 메시지" : q.body.replace(/\s+/g, " ").slice(0, 80) || (q.is_image ? "사진" : q.file_name ?? "파일"));
 const tint = (id: string) => `f${[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 5}`;
 /** 이 글을 볼 수 있는 사람 가운데 읽은 사람과 아직 안 읽은 사람 */

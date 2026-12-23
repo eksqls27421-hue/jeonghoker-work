@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { downloadUrl, imageUrl, removeFile, say, uploadFile, type Attached, type Task } from "./api";
-import { byDue, fmtDay, isLate, KIND, nameOf, place, STATUS, useApp } from "./lib";
+import { byFirst, noteOf, Seen, TaskTags } from "./marks";
+import { fmtDay, isLate, KIND, nameOf, place, STATUS, useApp } from "./lib";
 
 /** 업무 한 줄 요약. 누르면 전체가 열린다 */
 export function TaskRow({ t, note }: { t: Task; note?: ReactNode }) {
@@ -8,13 +9,12 @@ export function TaskRow({ t, note }: { t: Task; note?: ReactNode }) {
   return (
     <button className="row" onClick={() => a.open(t.id)}>
       <span className={`dot s${t.status}`} aria-label={STATUS[t.status]} />
-      <span className="rowt"><b>{t.title}</b><small>{note ?? <>{place(a, t)} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span> · {nameOf(a, t.assignee)}</>}</small></span>
-      {t.priority === 2 && t.status < 3 && <em className="tag hot">긴급</em>}
-      {t.unread > 0 && <em className="count" aria-label={`새 대화 ${t.unread}개`}>{t.unread}</em>}
+      <span className="rowt"><b>{t.title}</b><small>{note ?? <>{place(a, t)} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span> · {nameOf(a, t.assignee)}</>}<Seen n={noteOf(a, "task", t.id)} /></small></span>
+      <TaskTags t={t} />
     </button>
   );
 }
-export const TaskList = ({ items, empty }: { items: Task[]; empty: string }) => items.length ? <div className="list">{[...items].sort(byDue).map((t) => <TaskRow key={t.id} t={t} />)}</div> : <p className="empty">{empty}</p>;
+export const TaskList = ({ items, empty }: { items: Task[]; empty: string }) => { const a = useApp(); return items.length ? <div className="list">{[...items].sort(byFirst(a)).map((t) => <TaskRow key={t.id} t={t} />)}</div> : <p className="empty">{empty}</p>; };
 export const Tag = ({ t }: { t: Task }) => <em className="tag">{KIND[t.kind]}</em>;
 
 /** 접힌 상태에서는 요약 한 줄만 보이는 칸 */
@@ -90,4 +90,10 @@ export function Password({ label, value, set, fresh }: { label: string; value: s
   const [show, setShow] = useState(false);
   return <div className="pw"><label>{label}<input required {...(fresh && { minLength: 8 })} maxLength={72} type={show ? "text" : "password"} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete={fresh ? "new-password" : "current-password"} value={value} onChange={(e) => set(e.target.value)} /></label>
     <button type="button" aria-label={show ? "비밀번호 숨기기" : "비밀번호 보기"} onClick={() => setShow(!show)}>{show ? "숨기기" : "보기"}</button></div>;
+}
+/** 가운데에 뜨는 알림창. 첫 단추가 권하는 쪽이다 */
+export function Notice({ title, text, acts, pics = [] }: { title: string; text: string; pics?: string[]; acts: [string, () => void][] }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
+  return <dialog ref={ref} className="notice" role="alertdialog" aria-label={title} onCancel={(e) => { e.preventDefault(); e.stopPropagation(); acts[0][1](); }}><div><h2>{title}</h2><p>{text}</p>{pics.length > 0 && <div className="strip">{pics.map((u) => <img key={u} src={u} alt="" />)}</div>}<div className="btns">{acts.map(([n, f], i) => <button type="button" key={n} className={i ? "" : "main"} onClick={f}>{n}</button>)}</div></div></dialog>;
 }

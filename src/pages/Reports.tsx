@@ -1,42 +1,43 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { checkReport, commentReport, findReport, loadDay, loadReport, myWork, saveReport, type Attached, type Comment, type Item, type Report, type ReportDetail, type ReportRow } from "../api";
-import { addDays, BOOKS, fmtDay, fmtTime, homeDay, inCo, man, NATIONS, nameOf, PART, roleOf, NUMBERS, TEXTS, TIMES, today, useApp, won, writeDay } from "../lib";
-import { BookFields, Bookings, fillNumbers, Overview, QuickNumbers, SalesFields, Diff, splitSales, totalSales } from "./Numbers";
+import { commentReport, findReport, loadDay, loadReport, myWork, saveReport, type Attached, type Comment, type Item, type Report, type ReportDetail, type ReportRow } from "../api";
+import { addDays, BOOKS, fmtDay, fmtTime, homeDay, man, NATIONS, nameOf, PART, roleOf, NUMBERS, TEXTS, TIMES, today, useApp, won, writeDay } from "../lib";
+import { BookFields, Bookings, fillNumbers, SalesFields, Diff, splitSales, totalSales } from "./Numbers";
+import { useStores } from "./Shops";
 import { TrendView } from "./Trend";
+import { Marks, noteOf, noteRank, NoteTags, Seen } from "../marks";
 import { Attach, Files, Fold, Long, Page, Sheet } from "../ui";
 
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 
 export function Reports({ reportId }: { reportId?: string }) {
-  const a = useApp(), r = a.role, canStore = r.can_report || r.see_report, hq = r.side === "hq", [tab, setTab] = useState<"now" | "trend" | "store" | "work">(canStore ? (hq ? "now" : "store") : "work"), [day, setDay] = useState(hq && canStore ? today() : homeDay(a)), [quick, setQuick] = useState<string | null>(null), [rows, setRows] = useState<ReportRow[]>(), [bad, setBad] = useState(false), [form, setForm] = useState<{ store: string; part: "hall" | "kitchen" } | null>(null), [n, bump] = useState(0);
+  const a = useApp(), r = a.role, canStore = r.can_report || r.see_report, hq = r.side === "hq", [tab, setTab] = useState<"trend" | "store" | "work">(canStore ? "store" : "work"), [day, setDay] = useState(homeDay(a)), [rows, setRows] = useState<ReportRow[]>(), [bad, setBad] = useState(false), [form, setForm] = useState<{ store: string; part: "hall" | "kitchen" } | null>(null), [n, bump] = useState(0);
   const jump = reportId?.match(/^trend-(\d{4}-\d\d-\d\d)$/)?.[1]; useEffect(() => { if (jump) { setTab("trend"); setDay(jump); location.replace("#/reports"); } }, [jump]);
   const again = useCallback(() => bump((x) => x + 1), []);
   useEffect(() => { let on = true; loadDay(day).then((x) => { if (on) { setRows(x); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [day, a.tick.reports, n]);
-  const stores = a.stores.filter((s) => s.active && (hq ? (r.see_all || a.memberCompanies.some((c) => c.member_id === a.me.id && c.company_id === s.company_id)) && inCo(a, s.company_id) : true));
+  const stores = useStores();
   const get = (s: string, p: string) => rows?.find((x) => x.store_id === s && x.part === p && (p !== "hall" || x.sales !== null)), halls = stores.map((s) => get(s.id, "hall")).filter((x): x is ReportRow => !!x), missing = stores.filter((s) => !get(s.id, "hall"));
   const sum = (f: (x: ReportRow) => number | null) => halls.reduce((t, x) => t + (f(x) ?? 0), 0), both = halls.filter((x) => x.last_week && x.sales !== null), works = (rows ?? []).filter((x) => x.part === "work");
+  const top = (s: string) => Math.max(...(["hall", "kitchen"] as const).map((p) => { const x = get(s, p); return x ? noteRank(noteOf(a, "report", x.id)) : 0; }));
   const cell = (s: string, p: "hall" | "kitchen") => { const x = get(s, p); return x ? <button className="row" onClick={() => { location.hash = `#/reports/${x.id}`; }}>
     <span className={`dot ${x.checks ? "s3" : "s2"}`} aria-label={x.checks ? "본사 확인함" : "확인 전"} />
-    <span className="rowt"><b>{PART[p]}{x.sales !== null && ` ${won(x.sales)}`}{p === "kitchen" && x.purchase !== null && ` 사입 ${won(x.purchase)}`} <Diff now={x.sales} was={x.last_week} /></b><small className="one">{[x.teams !== null && `${x.teams}팀`, !!x.foreign_teams && `외국인 ${x.foreign_teams}팀`, x.line].filter(Boolean).join(" · ") || "내용 보기"}</small></span>
+    <span className="rowt"><b>{PART[p]}{x.sales !== null && ` ${won(x.sales)}`}{p === "kitchen" && x.purchase !== null && ` 사입 ${won(x.purchase)}`} <Diff now={x.sales} was={x.last_week} /></b><small className="one">{[x.teams !== null && `${x.teams}팀`, !!x.foreign_teams && `외국인 ${x.foreign_teams}팀`, x.line].filter(Boolean).join(" · ") || "내용 보기"}<Seen n={noteOf(a, "report", x.id)} /></small></span><NoteTags n={noteOf(a, "report", x.id)} />
     {x.comments > 0 && <em className="tag">댓글 {x.comments}</em>}</button>
     : r.can_report ? <button className="row" onClick={() => setForm({ store: s, part: p })}><span className="dot s0" aria-hidden="true" /><span className="rowt"><b>{PART[p]} 보고 쓰기</b><small>{p === "hall" && rows?.some((x) => x.store_id === s && x.part === p) ? "숫자만 적어둔 상태예요" : "아직 안 썼어요"}</small></span></button> : null; };
   return (
     <Page title="보고" action={<div className="btns"><button aria-label="전날" onClick={() => setDay(addDays(day, -1))}>이전</button><input type="date" aria-label="날짜" max={today()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><button aria-label="다음 날" disabled={day >= today()} onClick={() => setDay(addDays(day, 1))}>다음</button></div>}>
-      {canStore && hq && <div className="chips" role="group" aria-label="보고 종류"><button aria-pressed={tab === "now"} onClick={() => { setTab("now"); setDay(today()); }}>한눈에</button><button aria-pressed={tab === "trend"} onClick={() => { if (tab !== "trend" && day === today()) setDay(addDays(day, -1)); setTab("trend"); }}>매출추이</button><button aria-pressed={tab === "store"} onClick={() => { if (tab === "now" || tab === "trend") setDay(homeDay(a)); setTab("store"); }}>매장 보고</button><button aria-pressed={tab === "work"} onClick={() => setTab("work")}>본사 업무</button></div>}
+      {canStore && hq && <div className="chips" role="group" aria-label="보고 종류"><button aria-pressed={tab === "store"} onClick={() => { setTab("store"); }}>매장 보고</button><button aria-pressed={tab === "trend"} onClick={() => { if (tab !== "trend" && day === today()) setDay(addDays(day, -1)); setTab("trend"); }}>매출추이</button><button aria-pressed={tab === "work"} onClick={() => setTab("work")}>본사 업무</button></div>}
       {bad && <p className="alert" role="alert">보고를 불러오지 못했어요. <button onClick={again}>다시 시도</button></p>}
-      {tab === "now" ? <Overview day={day} stores={stores} n={n} /> : tab === "trend" ? <TrendView key={day} day={day} stores={stores} /> : tab === "work" && hq ? <>
+      {tab === "trend" ? <TrendView key={day} day={day} stores={stores} /> : tab === "work" && hq ? <>
         <MyWork key={day} day={day} />
-        <section className="panel"><h2>{fmtDay(day)} 본사 업무</h2>{works.filter((x) => x.author !== a.me.id).map((x) => <button key={x.id} className="row" onClick={() => { location.hash = `#/reports/${x.id}`; }}><span className={`dot ${x.items && x.items === x.done ? "s3" : "s1"}`} aria-hidden="true" /><span className="rowt"><b>{nameOf(a, x.author)} <small className="off">{roleOf(a, x.author)}</small></b><small className="one">{x.items ? `${x.items}개 중 ${x.done}개 끝 · ` : ""}{x.line}</small></span>{x.comments > 0 && <em className="tag">댓글 {x.comments}</em>}</button>)}
+        <section className="panel"><h2>{fmtDay(day)} 본사 업무</h2>{works.filter((x) => x.author !== a.me.id).sort((x, y) => noteRank(noteOf(a, "report", y.id)) - noteRank(noteOf(a, "report", x.id))).map((x) => <button key={x.id} className="row" onClick={() => { location.hash = `#/reports/${x.id}`; }}><span className={`dot ${x.items && x.items === x.done ? "s3" : "s1"}`} aria-hidden="true" /><span className="rowt"><b>{nameOf(a, x.author)} <small className="off">{roleOf(a, x.author)}</small></b><small className="one">{x.items ? `${x.items}개 중 ${x.done}개 끝 · ` : ""}{x.line}</small></span><NoteTags n={noteOf(a, "report", x.id)} />{x.comments > 0 && <em className="tag">댓글 {x.comments}</em>}</button>)}
           {works.every((x) => x.author === a.me.id) && <p className="empty">아직 다른 사람이 쓴 업무가 없어요.</p>}</section>
       </> : !rows && !bad ? <p className="empty">불러오는 중</p> : <>
-        {r.can_report && <Overview day={day} stores={stores} n={n} onQuick={setQuick} />}
         {hq && <div className="tiles"><div className="tile lilac"><span>매출 합계</span><strong className="mid">{man(sum((x) => x.sales))}</strong><small>{both.length ? <Diff now={both.reduce((t, x) => t + x.sales!, 0)} was={both.reduce((t, x) => t + x.last_week!, 0)} /> : "지난주 자료 없음"}</small></div>
           <div className="tile sky"><span>외국인</span><strong className="mid">{sum((x) => x.foreign_teams)}팀</strong><small>전체 {sum((x) => x.teams)}팀</small></div>
           <div className={`tile ${missing.length ? "rose" : "mint"}`}><span>보고 안 한 매장</span><strong className="mid">{missing.length}곳</strong><small>{missing.map((s) => s.name).join(", ") || "모두 올렸어요"}</small></div></div>}
-        {stores.filter((s) => !hq || get(s.id, "hall") || get(s.id, "kitchen")).map((s) => { const h = get(s.id, "hall"); return <section key={s.id} className="panel slim"><h2>{s.name}{h?.month_sales ? <small className="off">이번 달 {man(h.month_sales)}</small> : null}</h2>{cell(s.id, "hall")}{cell(s.id, "kitchen")}</section>; })}
+        {stores.filter((s) => !hq || get(s.id, "hall") || get(s.id, "kitchen")).sort((x, y) => top(y.id) - top(x.id)).map((s) => { const h = get(s.id, "hall"); return <section key={s.id} className="panel slim"><h2>{s.name}{h?.month_sales ? <small className="off">이번 달 {man(h.month_sales)}</small> : null}</h2>{cell(s.id, "hall")}{cell(s.id, "kitchen")}</section>; })}
         {hq && rows && !halls.length && <p className="empty">{fmtDay(day)}에 올라온 매장 보고가 없어요.</p>}
       </>}
-      {quick && <QuickNumbers store={quick} day={day} onClose={() => setQuick(null)} onSaved={() => { setQuick(null); again(); }} />}
       {form && <ReportForm {...form} day={day > writeDay() ? writeDay() : day} onClose={() => setForm(null)} onSaved={(d) => { setForm(null); setDay(d); again(); }} />}
       {reportId && /^\d+$/.test(reportId) && <ReportSheet key={reportId} id={+reportId} onClose={() => { location.hash = "#/reports"; }} onChanged={again} />}
     </Page>
@@ -48,7 +49,7 @@ function ReportSheet({ id, onClose, onChanged }: { id: number; onClose: () => vo
   const load = useCallback(async () => { try { const x = await loadReport(id); setD(x); if (x) setRow((await loadDay(x.report.day)).find((y) => y.id === id)); } catch { setD(null); } }, [id]);
   useEffect(() => { void load(); }, [load, a.tick.reports]);
   if (!d) return <Sheet label="보고" onClose={onClose}><header className="head sm"><h1>보고</h1><button onClick={onClose}>닫기</button></header><p className="empty">{d === undefined ? "불러오는 중" : "보고를 열 수 없어요. 볼 권한이 없거나 연결이 끊겼어요."}</p></Sheet>;
-  const x = d.report, v = x.detail, store = a.stores.find((s) => s.id === x.store_id)?.name, title = `${store ?? nameOf(a, x.author)} ${PART[x.part]} 보고`, mine = x.author === a.me.id, mayEdit = x.part !== "work" && a.role.can_report && (mine || a.role.can_invite_store), ok = d.checks.includes(a.me.id);
+  const x = d.report, v = x.detail, store = a.stores.find((s) => s.id === x.store_id)?.name, title = `${store ?? nameOf(a, x.author)} ${PART[x.part]} 보고`, mine = x.author === a.me.id, mayEdit = x.part !== "work" && a.role.can_report && (mine || a.role.can_invite_store);
   if (edit) return <ReportForm store={x.store_id!} part={x.part as "hall" | "kitchen"} day={x.day} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void load(); onChanged(); }} />;
   const nations = NATIONS.filter(([k]) => v.foreign?.[k]).map(([k, n]) => `${n} ${v.foreign![k]}팀`).join(", "), cut = splitSales(x.sales, v);
   const facts: [string, React.ReactNode][] = x.part === "work" ? [] : [["매출", x.sales !== null && <><b>{won(x.sales)}</b> {row && <Diff now={x.sales} was={row.last_week} />}</>], ["팀 수", x.teams !== null && `${x.teams}팀`], ["테이블 단가", x.sales && x.teams ? won(Math.round(x.sales / x.teams)) : null], ["카드", cut.card !== null && won(cut.card)], ["현금", cut.cash !== null && won(cut.cash)], ["배달", cut.delivery !== null && <>{won(cut.delivery)}{cut.apps && <small className="off"> {cut.apps}</small>}</>], ...TIMES.map(([k, n]) => [n, num(v[k]) !== null && won(v[k] as number)] as [string, React.ReactNode]),
@@ -60,8 +61,8 @@ function ReportSheet({ id, onClose, onChanged }: { id: number; onClose: () => vo
       {x.part === "work" ? <><ul className="todo">{(v.items ?? []).map((i, n) => <li key={n} className={i.done ? "done" : ""}>{i.t}</li>)}</ul>{typeof v.note === "string" && v.note && <Long text={v.note} />}</>
         : TEXTS[x.part].filter(([k]) => v[k]).map(([k, name]) => <Fold key={k} title={name} sum={String(v[k])} open={k === "voc"}><Long text={String(v[k])} max={600} /></Fold>)}
       <Files list={x.files} />
-      <div className="btns gap">{a.role.side === "hq" && !mine && <button className={ok ? "" : "main"} aria-pressed={ok} onClick={() => a.quick(async () => { await checkReport(id, !ok, a.me.id); await load(); onChanged(); })}>{ok ? "확인함" : "확인했어요"}</button>}{mayEdit && <button onClick={() => setEdit(true)}>고치기</button>}</div>
-      {d.checks.length > 0 && <p className="hint">확인한 사람: {d.checks.map((m) => nameOf(a, m)).join(", ")}</p>}
+      <div className="btns gap">{mayEdit && <button onClick={() => setEdit(true)}>고치기</button>}</div>
+      <Marks kind="report" id={id} author={x.author} />
       <h2 className="gap">댓글 {d.comments.length || ""}</h2>
       <div className="msgs free">{d.comments.map((c) => <div key={c.id} className={c.author === a.me.id ? "msg me" : "msg"}><small>{nameOf(a, c.author)} · {fmtTime(c.created_at)}</small><Long text={c.body} /></div>)}</div>
       <form className="say" onSubmit={async (e) => { e.preventDefault(); const t = text.trim(); if (t && await a.quick(async () => { await commentReport(id, t); await load(); onChanged(); })) setText(""); }}><textarea rows={2} maxLength={4000} aria-label="댓글" placeholder="댓글" value={text} onChange={(e) => setText(e.target.value)} /><button className="main" disabled={!text.trim()}>보내기</button></form>

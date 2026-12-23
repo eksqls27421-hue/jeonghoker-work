@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { byDue, fmtDay, KIND, isLate, place, STATUS, useApp, myCompanies } from "../lib";
 import { StoreTodos } from "./Boss";
+import { byFirst, taskRank } from "../marks";
 import { Page, Tag, TaskList, TaskRow } from "../ui";
 
 export function Tasks() {
@@ -13,7 +14,7 @@ export function Tasks() {
   const groups = [
     ...a.stores.filter((s) => s.active && (co ? s.company_id === co : !hq || cos.some((c) => c.id === s.company_id))).map((s) => ({ id: s.id, name: s.name, items: open.filter((t) => t.store_id === s.id) })),
     ...cos.filter((c) => !co || c.id === co).map((c) => ({ id: c.id, name: c.id === "wefun" ? "위펀 업무" : `${c.name} 공통`, items: open.filter((t) => !t.store_id && t.company_id === c.id) })),
-  ];
+  ].map((g) => ({ ...g, top: Math.max(0, ...g.items.map((t) => taskRank(a, t))) })).sort((x, y) => y.top - x.top);
   const cur = groups.find((g) => g.id === store);
   return (
     <Page title={hq ? "업무" : "우리 매장"} action={a.role.can_create && <button className="main" onClick={() => a.create()}>{hq ? "업무 추가" : "본사에 요청하기"}</button>}>
@@ -27,9 +28,9 @@ export function Tasks() {
           <div className="stores">{groups.map((g) => {
             const late = g.items.filter(isLate).length, next = [...g.items].sort(byDue)[0];
             return <button key={g.id} className="store" aria-pressed={store === g.id} onClick={() => { setStore(store === g.id ? null : g.id); document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" }); }}>
-              <b>{g.name}</b><strong className={g.items.length ? "" : "zero"}>{g.items.length}</strong><small>{late ? <span className="late">마감 지난 일 {late}건</span> : next ? `다음 마감 ${fmtDay(next.due)}` : "진행 중인 업무 없음"}</small></button>;
+              <b>{g.name}{g.top > 1 ? <em className="tag hot">중요</em> : g.top === 1 && <em className="tag new">새 글</em>}</b><strong className={g.items.length ? "" : "zero"}>{g.items.length}</strong><small>{late ? <span className="late">마감 지난 일 {late}건</span> : next ? `다음 마감 ${fmtDay(next.due)}` : "진행 중인 업무 없음"}</small></button>;
           })}</div></>
-        : <div className="board">{STATUS.map((s, i) => { const l = list.filter((t) => t.status === i).sort(byDue); return <section key={s} className={`col c${i}`}><h2>{s}<span>{l.length}</span></h2>{l.map((t) => <div key={t.id} className="cardx"><Tag t={t} /><TaskRow t={t} /></div>)}{!l.length && <p className="empty">없음</p>}</section>; })}</div>}
+        : <div className="board">{STATUS.map((s, i) => { const l = list.filter((t) => t.status === i).sort(byFirst(a)); return <section key={s} className={`col c${i}`}><h2>{s}<span>{l.length}</span></h2>{l.map((t) => <div key={t.id} className="cardx"><Tag t={t} /><TaskRow t={t} /></div>)}{!l.length && <p className="empty">없음</p>}</section>; })}</div>}
     </Page>
   );
 }

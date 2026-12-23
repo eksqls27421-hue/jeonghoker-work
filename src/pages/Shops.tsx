@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Marks, noteOf, noteRank, NoteTags, Seen, vocRef } from "../marks";
 import { dropVoc, loadBoards, loadLogins, loadVocPosts, saveBoard, saveVoc, say, sendPost, type Board, type SiteLogin, type Store, type VocPost } from "../api";
-import { bookText, dayIn, draw, FROM, heads, hours, lunch, must, PARTS, readBookHtml, readBookText, readTrend, readVoc, sendOut, SRC, srcSum, storeIn, TAGS, tagsOf, vocSum, vocText, type Book, type Card, type Review, type Row, type Voc } from "../boards";
+import { bookText, dayIn, FROM, heads, hours, lunch, must, PARTS, readBookHtml, readBookText, readTrend, readVoc, SRC, srcSum, storeIn, TAGS, tagsOf, vocSum, vocText, type Book, type Review, type Row, type Voc } from "../boards";
 import { addDays, fmtDay, fmtTime, inCo, manages, nameOf, today, useApp } from "../lib";
 import { Fold, Page, Sheet, useDrop } from "../ui";
 
@@ -20,14 +21,14 @@ export function Shops({ arg }: { arg?: string }) {
   useEffect(() => { const m = arg?.match(/^(book|voc)-(\d{4}-\d\d-\d\d)$/); if (m) { setKind(m[1] as Kind); setDay(m[2]); } }, [arg]);
   useEffect(() => { if (a.role.side === "hq") loadLogins().then(setLogins, () => { /* 로그인 상태는 덤이라 못 읽어도 둔다 */ }); }, [a.role.side]);
   const readPosts = useCallback(() => { loadVocPosts(day).then(setPosts, () => setPosts([])); }, [day]);
-  useEffect(readPosts, [readPosts, n]);
+  useEffect(readPosts, [readPosts, n, a.tick.notes]);
   const again = useCallback(() => { loadBoards([day], ["book", "voc"]).then((x) => { setRows(x); setBad(false); }, () => setBad(true)); }, [day]);
   useEffect(() => { if (n) again(); }, [n, again]);
   useEffect(() => { const f = () => { if (!document.hidden) again(); }; document.addEventListener("visibilitychange", f); return () => document.removeEventListener("visibilitychange", f); }, [again]);
   const { over, drop } = useDrop((l) => setAdd({ file: l[0] }), write);
   const pick = (k: Kind) => { setKind(k); if (k === "voc" && day === today() && !rows?.some((x) => x.kind === "voc")) setDay(addDays(day, -1)); if (k === "book" && day === addDays(today(), -1)) setDay(today()); };   // 리뷰는 보통 전날 것을 본다
   const cut = logins.filter((x) => !x.ok && stores.some((s) => s.id === x.store_id)), told = (s: string) => posts.filter((p) => p.store_id === s), voices = (s: Store) => kind === "voc" && <VocPosts key={s.id + day} store={s} day={day} list={told(s.id)} onChanged={readPosts} />;
-  const get = (s: string) => rows?.find((x) => x.store_id === s && x.kind === kind), have = stores.filter((s) => get(s.id)), miss = stores.filter((s) => !get(s.id)), one = stores.length === 1 ? stores[0] : null, sel = stores.find((s) => s.id === open);
+  const get = (s: string) => rows?.find((x) => x.store_id === s && x.kind === kind), note = (s: string) => (kind === "voc" ? noteOf(a, "voc", vocRef(s, day)) : undefined), have = stores.filter((s) => get(s.id)).sort((x, y) => noteRank(note(y.id)) - noteRank(note(x.id))), miss = stores.filter((s) => !get(s.id)), one = stores.length === 1 ? stores[0] : null, sel = stores.find((s) => s.id === open);
   const books = kind !== "book" ? [] : have.map((s) => get(s.id)!.data as unknown as Book), vocs = kind !== "voc" ? [] : have.map((s) => vocSum(get(s.id)!.data as unknown as Voc)), tot = (k: keyof ReturnType<typeof vocSum>) => vocs.reduce((t, v) => t + v[k], 0);
   return <Page title="지점" action={<div className="btns"><button aria-label="전날" onClick={() => setDay(addDays(day, -1))}>이전</button><input type="date" aria-label="날짜" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><button aria-label="다음 날" onClick={() => setDay(addDays(day, 1))}>다음</button></div>}>
     {cut.length > 0 && <p className="alert" role="status">{cut.map((x) => `${stores.find((s) => s.id === x.store_id)!.name} ${SITES[x.site] ?? x.site}`).join(", ")} 로그인이 필요해요. 수집 컴퓨터의 전용 크롬 창에서 다시 로그인하면 사라져요.</p>}
@@ -38,7 +39,7 @@ export function Shops({ arg }: { arg?: string }) {
           <div className="tile peach"><span>꼭 챙길 손님</span><strong className="mid">{books.reduce((t, b) => t + must(b.rows).length, 0)}팀</strong><small>6인 이상 단체와 응대</small></div></>
           : <><div className="tile mint"><span>{fmtDay(day)} 리뷰</span><strong className="mid">{tot("all")}건</strong><small>네이버 {tot("naver")} · 구글 {tot("google")} · 캐치 {tot("catch")} · 배달 {tot("delivery")} · 블로그 {tot("blog")}</small></div>
           <div className="tile rose"><span>미흡</span><strong className="mid">{tot("bad")}건</strong><small>칭찬 {tot("good")}건</small></div></>}</div>}
-          <section className="panel slim">{have.map((s) => <button key={s.id} className="row" onClick={() => setOpen(s.id)}><span className="rowt"><b>{s.name}</b><small>{kind === "book" ? <BookLine b={get(s.id)!.data as unknown as Book} /> : <VocLine v={get(s.id)!.data as unknown as Voc} />}</small></span>{kind === "voc" && vocSum(get(s.id)!.data as unknown as Voc).bad > 0 && <em className="tag hot">미흡 {vocSum(get(s.id)!.data as unknown as Voc).bad}</em>}{kind === "voc" && told(s.id).length > 0 && <em className="tag lilac">글 {told(s.id).length}</em>}</button>)}
+          <section className="panel slim">{have.map((s) => <button key={s.id} className="row" onClick={() => setOpen(s.id)}><span className="rowt"><b>{s.name}</b><small>{kind === "book" ? <BookLine b={get(s.id)!.data as unknown as Book} /> : <VocLine v={get(s.id)!.data as unknown as Voc} />}<Seen n={note(s.id)} /></small></span><NoteTags n={note(s.id)} />{kind === "voc" && vocSum(get(s.id)!.data as unknown as Voc).bad > 0 && <em className="tag hot">미흡 {vocSum(get(s.id)!.data as unknown as Voc).bad}</em>}{kind === "voc" && told(s.id).length > 0 && <em className="tag lilac">글 {told(s.id).length}</em>}</button>)}
             {miss.length > 0 && <Fold title="아직 없는 지점" sum={`${miss.length}곳`} open={!have.length}><div className="list">{miss.map((s) => write || kind === "voc" ? <button key={s.id} className="row" onClick={() => (kind === "voc" ? setOpen(s.id) : setAdd({ store: s.id }))}><span className="dot s0" aria-hidden="true" /><span className="rowt"><b>{s.name}</b><small>{kind === "voc" ? (told(s.id).length ? `의견·조치 ${told(s.id).length}개` : "의견 보기") : "예약 넣기"}</small></span></button> : <p key={s.id} className="row still">{s.name}</p>)}</div></Fold>}</section></>}
     </div>
     {sel && (get(sel.id) || kind === "voc") && <Sheet label={`${sel.name} ${NAME[kind]}`} onClose={() => setOpen(null)}><header className="head sm"><div><h1>{sel.name}</h1><p className="hint">{fmtDay(day)} {kind === "book" ? "예약현황" : "리뷰 VOC"}</p></div><button onClick={() => setOpen(null)}>닫기</button></header>{get(sel.id) ? <Detail store={sel} board={get(sel.id)!} write={write} onChanged={() => bump((x) => x + 1)} /> : <section className="panel"><p className="empty">{fmtDay(day)} 정리본이 아직 없어요.</p>{write && <button onClick={() => { setOpen(null); setAdd({ store: sel.id }); }}>리뷰 넣기</button>}</section>}{voices(sel)}</Sheet>}
@@ -50,36 +51,31 @@ const VocLine = ({ v }: { v: Voc }) => { const s = vocSum(v); return <>리뷰 {s
 
 function Detail({ store, board, write, onChanged }: { store: Store; board: Board; write: boolean; onChanged: () => void }) {
   const a = useApp(), foot = <p className="hint">{nameOf(a, board.updated_by)} · {fmtTime(board.updated_at)} 저장</p>, save = (d: object) => a.quick(() => saveBoard(store.id, board.day, board.kind, d), "저장했어요.").then((ok) => { if (ok) onChanged(); });
-  return board.kind === "book" ? <><BookView store={store} day={board.day} b={board.data as unknown as Book} onSave={write ? save : undefined} />{foot}</> : <><VocView store={store} day={board.day} v={board.data as unknown as Voc} onSave={write ? save : undefined} />{foot}</>;
+  return board.kind === "book" ? <><BookView store={store} day={board.day} b={board.data as unknown as Book} onSave={write ? save : undefined} />{foot}</> : <><VocView store={store} day={board.day} v={board.data as unknown as Voc} onSave={write ? save : undefined} />{foot}<Marks kind="voc" id={vocRef(store.id, board.day)} author={board.updated_by} /></>;
 }
 
-/** 카톡으로 보내기, 사진으로 보내기, 어플 매장 대화방에 올리기 */
-export function Out({ text, more, card, store }: { text: string; more?: [string, string]; card: () => Card; store?: string }) {
-  const a = useApp(), [msg, setMsg] = useState(""), [full, setFull] = useState(false), [see, setSee] = useState(false), room = store && a.rooms.find((r) => r.kind === "store" && r.store_id === store), body = full && more ? more[1] : text;
-  const go = async (f: () => Promise<string>) => { try { setMsg(await f()); } catch (e) { setMsg(say(e)); } };
-  return <section className="panel out"><div className="btns"><button className="main" onClick={() => void go(() => sendOut(body))}>카톡으로 보내기</button><button onClick={() => void go(async () => { const c = card(); return sendOut(body, await draw(c), `${c.title}.png`); })}>사진으로 보내기</button>
-    {room && <button onClick={() => void a.quick(() => sendPost(room.id, body.slice(0, 4000)), "매장 대화방에 올렸어요.")}>매장 대화방에 올리기</button>}</div>
-    {more && <label className="check"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />{more[0]}</label>}
-    <button className="link left0" onClick={() => setSee(!see)}>{see ? "보낼 글 접기" : "보낼 글 미리 보기"}</button>{see && <pre className="paper">{body}</pre>}{msg && <p className="hint" role="status">{msg}</p>}</section>;
+/** 정리한 글을 어플 대화방에 올린다. 매장이 있으면 그 매장 방, 없으면 본사 방 */
+export function Share({ text, store }: { text: string; store?: string }) {
+  const a = useApp(), [see, setSee] = useState(false), room = a.rooms.find((r) => (store ? r.kind === "store" && r.store_id === store : r.kind === "hq")), to = store ? "매장 대화방" : "본사 대화방";
+  if (!room) return null;
+  return <section className="panel out"><div className="btns"><button onClick={() => void a.quick(() => sendPost(room.id, text.slice(0, 4000)), `${to}에 올렸어요.`)}>{to}에 올리기</button><button className="link" aria-expanded={see} onClick={() => setSee(!see)}>{see ? "올릴 글 접기" : "올릴 글 미리 보기"}</button></div>{see && <pre className="paper">{text}</pre>}</section>;
 }
 
 function BookView({ store, day, b, onSave }: { store: Store; day: string; b: Book; onSave?: (b: Book) => void }) {
   const l = b.rows, hs = hours(l), max = Math.max(...hs.map((h) => h.l.length), 1), lu = l.filter(lunch), di = l.filter((r) => !lunch(r)), big = must(l), tags = TAGS.map(([k, n]) => ({ k, n, l: l.filter((r) => tagsOf(r).includes(k)) })).filter((x) => x.l.length), [add, setAdd] = useState(false);
   const del = onSave && ((r: Row) => { if (confirm(`${r.t} ${r.n || "이 예약"}을 목록에서 뺄까요?`)) onSave({ ...b, rows: l.filter((x) => x !== r) }); });
-  const card = (): Card => ({ title: `${store.name} 예약현황`, sub: `${fmtDay(day)}${b.asof ? ` · ${b.asof} 기준` : ""}`, tiles: [["전체", `${l.length}팀`, `${heads(l)}명`], ["점심 ~15시", `${lu.length}팀`, `${heads(lu)}명`], ["저녁 16시~", `${di.length}팀`, `${heads(di)}명`]], bars: hs.map((h) => [`${h.h}시`, h.l.length]),
-    parts: [...(big.length ? [{ title: "꼭 챙길 손님", rows: big.map((r) => [`${r.t}  ${r.n || "이름 없음"}${r.seat ? ` (${r.seat})` : ""}${r.q ? `\n${r.q}` : ""}`, `${r.p}명`] as [string, string]) }] : []), ...(tags.length ? [{ title: "요청", rows: tags.map((x) => [x.n, `${x.l.length}팀`] as [string, string]) }] : [])] });
   return <>
     <div className="tiles three"><div className="tile sky"><span>전체</span><strong className="mid">{l.length}팀</strong><small>{heads(l)}명{b.asof && ` · ${b.asof} 기준`}</small></div><div className="tile lemon"><span>점심 ~15시</span><strong className="mid">{lu.length}팀</strong><small>{heads(lu)}명</small></div><div className="tile lilac"><span>저녁 16시~</span><strong className="mid">{di.length}팀</strong><small>{heads(di)}명</small></div></div>
     {hs.length > 0 && <section className="panel"><h2>시간대별 팀 <small className="off">{srcSum(l).map((x) => `${SRC[x.k]} ${x.n}`).join(" · ")}</small></h2><div className="hourbars" role="img" aria-label={hs.map((h) => `${h.h}시 ${h.l.length}팀`).join(", ")}>{hs.map((h) => <div key={h.h} className={h.l.length === max ? "top" : ""}><em>{h.l.length || ""}</em><i style={{ height: `${h.l.length / max * 100}px` }} /><span>{h.h}시</span></div>)}</div></section>}
     {big.length > 0 && <section className="panel"><h2>꼭 챙길 손님 <small className="off">단체 6인 이상, 응대</small></h2><Guests l={big} /></section>}
-    <Out text={bookText(store.name, day, b)} card={card} store={store.id} />
+    <Share text={bookText(store.name, day, b)} store={store.id} />
     {b.cleared && <p className="hint">30일이 지나 손님 이름과 요청은 지웠고, 시간과 인원만 남아 있어요.</p>}
     {tags.length > 0 && <section className="panel slim"><h2>요청별</h2>{tags.map((x) => <Fold key={x.k} title={x.n} sum={`${x.l.length}팀 · ${x.l.slice(0, 2).map((r) => `${r.t} ${r.n ?? ""}`).join(" · ")}${x.l.length > 2 ? ` 외 ${x.l.length - 2}` : ""}`}><Guests l={x.l} /></Fold>)}</section>}
     <section className="panel slim"><h2>전체 예약</h2>{hs.filter((h) => h.l.length).map((h) => <Fold key={h.h} title={`${h.h}시`} sum={`${h.l.length}팀 ${heads(h.l)}명${h.l.length === max ? " · 가장 붐빔" : ""}`}><Guests l={h.l} onDel={del} /></Fold>)}</section>
     {onSave && (add ? <AddRow onAdd={(r) => { onSave({ ...b, rows: [...l, r].sort((x, y) => x.t.localeCompare(y.t)) }); setAdd(false); }} /> : <button className="wide" onClick={() => setAdd(true)}>예약 한 팀 더하기</button>)}
   </>;
 }
-const Guests = ({ l, onDel }: { l: Row[]; onDel?: (r: Row) => void }) => <ul className="guests">{l.map((r, i) => <li key={i}><b>{r.t}</b><span><b>{r.n || "손님"}</b>{r.tel && <small> *{r.tel}</small>}{r.src && r.src !== "etc" && <em className={`tag via ${r.src}`}>{SRC[r.src]}</em>}{r.q && <small className="q">{r.q}</small>}</span><span className="pp">{r.p}명{r.seat && <small>{r.seat}</small>}</span>{onDel && <button className="link" aria-label={`${r.t} ${r.n ?? ""} 빼기`} onClick={() => onDel(r)}>빼기</button>}</li>)}</ul>;
+export const Guests = ({ l, onDel }: { l: Row[]; onDel?: (r: Row) => void }) => <ul className="guests">{l.map((r, i) => <li key={i}><b>{r.t}</b><span><b>{r.n || "손님"}</b>{r.tel && <small> *{r.tel}</small>}{r.src && r.src !== "etc" && <em className={`tag via ${r.src}`}>{SRC[r.src]}</em>}{r.q && <small className="q">{r.q}</small>}</span><span className="pp">{r.p}명{r.seat && <small>{r.seat}</small>}</span>{onDel && <button className="link" aria-label={`${r.t} ${r.n ?? ""} 빼기`} onClick={() => onDel(r)}>빼기</button>}</li>)}</ul>;
 function AddRow({ onAdd }: { onAdd: (r: Row) => void }) {
   const [f, set] = useState({ t: "18:00", n: "", p: "2", src: "phone", seat: "", q: "" }), on = (k: string) => (e: { target: { value: string } }) => set({ ...f, [k]: e.target.value });
   return <form className="form panel" onSubmit={(e) => { e.preventDefault(); onAdd({ hand: true, t: f.t, p: Math.max(1, +f.p || 1), n: f.n.trim(), src: f.src as Row["src"], ...(f.seat && { seat: f.seat }), ...(f.q && { q: f.q }) }); }}><label>시간<input type="time" required value={f.t} onChange={on("t")} /></label><label>이름<input required maxLength={40} value={f.n} onChange={on("n")} /></label><label>인원<input type="number" min="1" max="300" required value={f.p} onChange={on("p")} /></label><label>경로<select value={f.src} onChange={on("src")}>{Object.entries(SRC).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label><label>자리<input maxLength={20} value={f.seat} onChange={on("seat")} /></label><label className="wide">요청<input maxLength={300} value={f.q} onChange={on("q")} /></label><button className="main wide">더하기</button></form>;
@@ -87,29 +83,27 @@ function AddRow({ onAdd }: { onAdd: (r: Row) => void }) {
 
 function VocView({ store, day, v, onSave }: { store: Store; day: string; v: Voc; onSave?: (v: Voc) => void }) {
   const s = vocSum(v), bad = v.list.filter((r) => r.bad), good = v.list.filter((r) => r.good), flip = onSave && ((r: Review, k: "bad" | "good") => onSave({ ...v, list: v.list.map((x) => (x === r ? { ...x, [k]: !x[k] } : x)) }));
-  const line = (r: Review): [string] => [`[${FROM[r.src]}${r.star !== null ? ` ★${r.star}` : ""}] ${r.text || "글 없이 별점만"}${r.sin ? " (신고)" : ""}`];
-  const card = (): Card => ({ title: `${store.name} 리뷰 VOC`, sub: `${fmtDay(day)} 데일리 리뷰`, tiles: [["리뷰", `${s.all}건`, `블로그 ${s.blog}건`], ["칭찬", `${s.good}건`], ["미흡", `${s.bad}건`], ...(v.reply ? [["답글", `${v.reply[0]}/${v.reply[1]}`] as [string, string]] : [])], parts: [{ title: "어디서 왔나요", rows: [["네이버", `${s.naver}건`], ["구글", `${s.google}건`], ["캐치테이블", `${s.catch}건`], ["배달앱", `${s.delivery}건`], ["블로그", `${s.blog}건`]] }, ...(bad.length ? [{ title: `미흡 ${bad.length}건`, rows: bad.map(line) }] : []), ...(good.some((r) => r.text) ? [{ title: "칭찬", rows: good.filter((r) => r.text).slice(0, 5).map(line) }] : [])] });
   return <>
     <div className="tiles three"><div className="tile mint"><span>리뷰</span><strong className="mid">{s.all}건</strong><small>블로그 {s.blog}건</small></div><div className="tile lemon"><span>칭찬</span><strong className="mid">{s.good}건</strong><small>친절·직원</small></div><div className="tile rose"><span>미흡</span><strong className="mid">{s.bad}건</strong><small>{v.reply ? `답글 ${v.reply[0]}/${v.reply[1]}` : "별점 3.5 이하, 신고"}</small></div></div>
     {v.sum?.summary && <section className="panel"><h2>정리</h2><p className="pre">{v.sum.summary}</p>{PARTS.map(([k, n]) => v.sum![k]?.length ? <Fold key={k} title={n} sum={`${v.sum![k]!.length}개`}><ul>{v.sum![k]!.map((x, i) => <li key={i}>{x}</li>)}</ul></Fold> : null)}</section>}
     {bad.length > 0 && <section className="panel"><h2 className="late">미흡 {bad.length}건</h2><Revs l={bad} flip={flip} /></section>}
-    <Out text={vocText(store.name, day, v)} more={["리뷰 원문도 같이 보내기", vocText(store.name, day, v, true)]} card={card} store={store.id} />
+    <Share text={vocText(store.name, day, v)} store={store.id} />
     <section className="panel slim">{good.length > 0 && <Fold title="칭찬" sum={`${good.length}건`}><Revs l={good} flip={flip} /></Fold>}
     {(Object.keys(FROM) as Review["src"][]).map((k) => { const l = v.list.filter((r) => r.src === k); return l.length ? <Fold key={k} title={`${FROM[k]} 리뷰`} sum={`${l.length}건${l.some((r) => r.star !== null) ? ` · 평균 ★${(l.reduce((t, r) => t + (r.star ?? 0), 0) / l.filter((r) => r.star !== null).length).toFixed(1)}` : ""}`}><Revs l={l} flip={flip} /></Fold> : null; })}</section>
   </>;
 }
 const Revs = ({ l, flip }: { l: Review[]; flip?: (r: Review, k: "bad" | "good") => void }) => <ul className="revs">{l.map((r, i) => <li key={i}><p><b>{FROM[r.src]}{r.star !== null && ` ★ ${r.star}`}</b>{r.sin && <em className="tag hot">신고</em>}{flip && <span><button aria-pressed={!!r.good} onClick={() => flip(r, "good")}>칭찬</button><button aria-pressed={!!r.bad} onClick={() => flip(r, "bad")}>미흡</button></span>}</p><p className="pre">{r.text || <span className="off">글 없이 별점만 남겼어요</span>}</p>{r.ans && <details><summary>답글 보기</summary><p className="pre">{r.ans}</p></details>}</li>)}</ul>;
 
-const SITES: Record<string, string> = { naver: "네이버", catch: "캐치테이블", google: "구글", delivery: "배달앱", blog: "블로그" }, POST = { voice: "의견", action: "조치" };
+const SITES: Record<string, string> = { naver: "네이버", catch: "캐치테이블", google: "구글", delivery: "배달앱", blog: "블로그" }, POST = { voice: "의견", action: "조치", reply: "답장" };
 /** 대표·팀장과 그 매장 점주·점장이 쓰는 의견과 조치. 정리본이 없는 날에도 쓴다 */
 function VocPosts({ store, day, list, onChanged }: { store: Store; day: string; list: VocPost[]; onChanged: () => void }) {
-  const a = useApp(), may = a.role.see_all || (a.role.can_invite_store && a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === store.id)), [kind, setKind] = useState<VocPost["kind"]>("voice"), [body, setBody] = useState(""), [edit, setEdit] = useState<number | null>(null), [busy, setBusy] = useState(false);
+  const a = useApp(), may = a.role.see_all || (a.role.can_invite_store && a.memberStores.some((m) => m.member_id === a.me.id && m.store_id === store.id)), [kind, setKind] = useState<VocPost["kind"]>(may ? "voice" : "reply"), [body, setBody] = useState(""), [edit, setEdit] = useState<number | null>(null), [busy, setBusy] = useState(false);
   const save = async () => { setBusy(true); if (await a.quick(() => saveVoc(edit, store.id, day, kind, body), edit ? "고쳤어요." : "올렸어요.")) { setBody(""); setEdit(null); onChanged(); } setBusy(false); };
-  return <section className="panel posts"><h2>의견과 조치 {list.length > 0 && <small className="off">{list.length}개</small>}</h2>
-    {list.length ? <ul className="revs">{list.map((p) => <li key={p.id}><p><em className={`tag ${p.kind === "action" ? "mint" : "lilac"}`}>{POST[p.kind]}</em><b>{nameOf(a, p.author)}</b> <small className="off">{fmtTime(p.created_at)}{p.edited_at && " · 고침"}</small>{p.author === a.me.id && may && <span><button onClick={() => { setEdit(p.id); setKind(p.kind); setBody(p.body); }}>고치기</button><button onClick={() => { if (confirm("이 글을 지울까요?")) void a.quick(() => dropVoc(p.id), "지웠어요.").then((ok) => { if (ok) onChanged(); }); }}>지우기</button></span>}</p><p className="pre">{p.body}</p></li>)}</ul> : !may && <p className="empty">아직 글이 없어요.</p>}
-    {may && <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}><div className="chips wide" role="group" aria-label="글 종류">{(["voice", "action"] as const).map((k) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{POST[k]}</button>)}</div>
-      <label className="wide">{kind === "voice" ? "의견" : "조치한 일"}<textarea rows={3} required maxLength={4000} value={body} placeholder={kind === "voice" ? "리뷰를 보고 든 생각이나 부탁" : "무엇을 어떻게 바꿨는지"} onChange={(e) => setBody(e.target.value)} /></label>
-      <div className="btns wide"><button className="main" disabled={busy || !body.trim()}>{edit ? "고친 글 저장" : "올리기"}</button>{edit && <button type="button" onClick={() => { setEdit(null); setBody(""); }}>취소</button>}</div></form>}</section>;
+  return <section className="panel posts"><h2>의견, 조치, 답장 {list.length > 0 && <small className="off">{list.length}개</small>}</h2>
+    {list.length ? <ul className="revs">{list.map((p) => <li key={p.id}><p><em className={`tag ${p.kind === "action" ? "mint" : "lilac"}`}>{POST[p.kind]}</em><b>{nameOf(a, p.author)}</b> <small className="off">{fmtTime(p.created_at)}{p.edited_at && " · 고침"}</small>{p.author === a.me.id && (may || p.kind === "reply") && <span><button onClick={() => { setEdit(p.id); setKind(p.kind); setBody(p.body); }}>고치기</button><button onClick={() => { if (confirm("이 글을 지울까요?")) void a.quick(() => dropVoc(p.id), "지웠어요.").then((ok) => { if (ok) onChanged(); }); }}>지우기</button></span>}</p><p className="pre">{p.body}</p></li>)}</ul> : <p className="empty">아직 글이 없어요.</p>}
+    <form className="form" onSubmit={(e) => { e.preventDefault(); void save(); }}>{may && <div className="chips wide" role="group" aria-label="글 종류">{(["voice", "action", "reply"] as const).map((k) => <button type="button" key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{POST[k]}</button>)}</div>}
+      <label className="wide">{kind === "voice" ? "의견" : kind === "action" ? "조치한 일" : "답장"}<textarea rows={3} required maxLength={4000} value={body} placeholder={kind === "voice" ? "리뷰를 보고 든 생각이나 부탁" : kind === "action" ? "무엇을 어떻게 바꿨는지" : "의견이나 조치에 남길 답장"} onChange={(e) => setBody(e.target.value)} /></label>
+      <div className="btns wide"><button className="main" disabled={busy || !body.trim()}>{edit ? "고친 글 저장" : "올리기"}</button>{edit && <button type="button" onClick={() => { setEdit(null); setBody(""); }}>취소</button>}</div></form></section>;
 }
 
 /** 지금 쓰는 예약현황 파일이나 리뷰 글을 그대로 넣는다. 매장과 날짜는 알아서 찾는다 */

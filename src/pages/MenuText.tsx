@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { aiOn, checkMenu, describe, loadCheck, saveMenu, type Lang, type MenuCheck, type MenuItem, type Task } from "../api";
-import { sendOut } from "../boards";
 import { fmtTime, nameOf, useApp } from "../lib";
 import { Fold } from "../ui";
 
@@ -30,7 +29,7 @@ export function MenuText({ t, saved, reload }: { t: Task; saved: MenuItem[]; rel
     <div className="btns">{fix && l.length < 40 && <button onClick={() => setL([...l, { name: "", price: null, ing: "", desc: "" }])}>메뉴 더하기</button>}
       {fix && dirty && <button className="main" disabled={busy !== undefined || l.some((m) => !m.name.trim())} onClick={async () => { if (await a.quick(() => saveMenu(t.id, l), "메뉴 설명을 저장했어요.")) await reload(); }}>저장</button>}
       {fix && !dirty && full && c?.may && !c.member_id && <button className="main" onClick={async () => { if (await a.quick(() => checkMenu(t.id, saved), "매장 확인을 마쳤어요.")) setC(await loadCheck(t.id)); }}>내용이 맞아요 (매장 확인)</button>}
-      {!dirty && full && <button onClick={async () => { let msg = ""; if (await a.quick(async () => { msg = await sendOut(saved.map(lines).join("\n\n")); }) && msg) await a.quick(async () => {}, msg); }}>복사·보내기</button>}</div>
+      {!dirty && full && <button onClick={() => void a.quick(() => navigator.clipboard.writeText(saved.map(lines).join("\n\n")), "설명을 복사했어요.")}>복사</button>}</div>
     {c?.member_id && c.checked_at && <p className="hint">{nameOf(a, c.member_id)}님이 {fmtTime(c.checked_at)}에 확인했어요. 내용을 고치면 다시 확인해야 해요.</p>}
     {full && !c?.member_id && !c?.may && <p className="hint">매장에서 내용을 확인하면 여기에 표시돼요.</p>}</Fold>;
 }

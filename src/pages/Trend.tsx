@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { loadBoards, loadNumbers, loadSky, saveBoard, say, type Board, type Numbers, type Sky, type Store } from "../api";
-import { pet, rate, readTrend, REGIONS, skyText, trendOf, trendText, type Card } from "../boards";
+import { pet, rate, readTrend, REGIONS, skyText, trendOf, trendText } from "../boards";
 import { addDays, fmtDay, manages, today, useApp, won } from "../lib";
 import { SkyLine, splitSales } from "./Numbers";
 import { Sheet } from "../ui";
-import { Out } from "./Shops";
+import { Share } from "./Shops";
 
 const money = (n: number) => n.toLocaleString("ko-KR");
 /** 전 지점 매출추이: 날씨, 매출 순위, 지난주 같은 요일과 비교. 매장 보고의 매출을 쓰고, 없으면 본사가 적은 값을 쓴다 */
@@ -18,8 +18,6 @@ export function TrendView({ day, stores }: { day: string; stores: Store[] }) {
   if (!d) return <p className="empty">불러오는 중</p>;
   const told = (s: string, x: string) => { const r = d.n.find((y) => y.store_id === s && y.day === x); return r && r.sales !== null ? splitSales(r.sales, r.detail).total : null; }, hq = (s: string, x: string) => { const v = d.b.find((y) => y.store_id === s && y.day === x && y.kind === "sales")?.data.sales; return typeof v === "number" ? v : null; };
   const typed = (x: string) => (d.b.find((y) => y.kind === "weather" && y.day === x)?.data ?? {}) as Record<string, string>, wx = (x: string) => Object.fromEntries(REGIONS.map((k) => [k, typed(x)[k] || skyText(sky[x], k)])) as Record<string, string>, l = stores.map((s) => ({ name: s.name, now: told(s.id, day) ?? hq(s.id, day), was: told(s.id, prev) ?? hq(s.id, prev) })), t = trendOf(l), W = REGIONS.filter((k) => wx(day)[k] || wx(prev)[k]), top = Math.max(...t.sold.map((x) => x.now!), 1), of = (n: string) => t.both.find((x) => x.name === n);
-  const card = (): Card => ({ title: "전 지점 매출추이", sub: `${fmtDay(day)} · 비교 ${fmtDay(prev)}`, tiles: [["총매출", `${money(t.total)}원`, `${t.sold.length}곳`], ...(t.both.length ? [["지난주 같은 요일", rate(t.now, t.was), `${t.now >= t.was ? "+" : ""}${money(t.now - t.was)}원`] as [string, string, string]] : [])],
-    parts: [...(W.length ? [{ title: "날씨", rows: W.map((k) => [k, `${wx(day)[k] || "-"} | ${wx(prev)[k] || "-"}`] as [string, string]) }] : []), { title: "매출 순위", rows: t.sold.map((x, i) => [`${i + 1}위  ${x.name}`, `${money(x.now!)}원`] as [string, string]) }, ...(t.both.length ? [{ title: "증감률 순위", rows: t.both.map((x, i) => [`${i + 1}위  ${x.name}`, rate(x.now!, x.was!), x.now! < x.was! ? "down" : "up"] as [string, string, "up" | "down"]) }] : [])] });
   return <>
     {t.sold.length > 0 && <div className="tiles see"><div className="tile lilac"><span>{fmtDay(day)} 총매출</span><strong className="mid">{money(t.total)}원</strong><small>{t.sold.length}곳 합계</small></div>{t.both.length > 0 && <div className={`tile ${t.now < t.was ? "rose" : "mint"}`}><span>{fmtDay(prev)}과 비교</span><strong className="mid">{rate(t.now, t.was)}</strong><small>{t.now >= t.was ? "+" : ""}{won(t.now - t.was)}{t.both.length < t.sold.length && ` · 비교되는 ${t.both.length}곳`}</small></div>}</div>}
     <section className="panel"><div className="secthead"><h2>매출 순위</h2>{manages(a) && <button onClick={() => setEdit(true)}>매출·날씨 적기</button>}</div>
@@ -27,7 +25,7 @@ export function TrendView({ day, stores }: { day: string; stores: Store[] }) {
       {t.sold.length > 0 && t.miss.length > 0 && <p className="hint">아직 없는 매장: {t.miss.map((x) => x.name).join(", ")}</p>}</section>
     {t.both.length > 0 && <section className="panel"><h2>증감률 순위 <small className="off">비교 {fmtDay(prev)}</small></h2><ol className="rank thin">{t.both.map((x, i) => <li key={x.name}><b>{i + 1}</b><span>{x.name}</span><span className={`won ${x.now! < x.was! ? "down" : "up"}`}>{rate(x.now!, x.was!)}</span></li>)}</ol></section>}
     {W.length > 0 && <section className="panel"><h2>날씨</h2><table className="sheetlike"><thead><tr><th>지역</th><th>{fmtDay(day)}</th><th>{fmtDay(prev)}</th></tr></thead><tbody>{W.map((k) => <tr key={k}><td>{k}</td><td>{wx(day)[k] || "-"}</td><td>{wx(prev)[k] || "-"}</td></tr>)}</tbody></table></section>}
-    {t.sold.length > 0 && <Out text={trendText(day, l, wx(day), wx(prev))} card={card} />}
+    {t.sold.length > 0 && <Share text={trendText(day, l, wx(day), wx(prev))} />}
     {edit && <Edit day={day} prev={prev} stores={stores} told={told} hq={hq} wx={typed} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void load(); }} />}
   </>;
 }

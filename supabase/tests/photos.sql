@@ -13,7 +13,7 @@ insert into storage.objects(bucket_id,name) values('designs',pg_temp.tid(true)||
 select pg_temp.be('타점주'); select pg_temp.is('다른 매장 사진 안 보임',pg_temp.np(),0::bigint); select pg_temp.no('다른 매장 올리기 불가','select pg_temp.ph(true)');
 select pg_temp.be('경'); select pg_temp.is('경리 사진 안 보임',pg_temp.np(),0::bigint); select pg_temp.be('직원'); select pg_temp.is('직원 사진 안 보임',pg_temp.np(),0::bigint);
 select pg_temp.be('마1'); delete from public.design_photos where added_by=pg_temp.uid('점장'); select pg_temp.is('마케터는 요청 사진 정리',pg_temp.np(),3::bigint);
-select pg_temp.no('30장까지','select pg_temp.ph(true) from generate_series(1,29)');
+select pg_temp.no('100장까지','select pg_temp.ph(true) from generate_series(1,99)');
 update public.tasks set status=3 where id=pg_temp.tid(true); select pg_temp.no('확정 뒤 사진 추가 불가','select pg_temp.ph(true)');
 reset role; set role anon; select pg_temp.no('로그인 없이 사진 불가','select * from public.design_photos'); reset role;
 -- 메뉴 변경은 담당 디자이너와 마케터가 모두 알게

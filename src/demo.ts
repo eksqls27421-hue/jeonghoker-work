@@ -2,7 +2,7 @@
 // 서버 대신 이 파일이 답하므로 여기서 보이는 것은 어디에도 저장되지 않고 알림도 나가지 않는다.
 import type { Board, Company, Expense, Member, MenuItem, Post, ReportDetail, Role, Room, Sky, Store, Task, Trial, Visit, VocPost } from "./api";
 import type { Book, Review, Row, Voc } from "./boards";
-import { addDays, today, weekday } from "./lib";
+import { addDays, dayKey, today, weekday } from "./lib";
 import { DEMO_ID, DEMO_NO } from "./demoMode";
 
 type Any = Record<string, unknown>;
@@ -17,18 +17,18 @@ const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0"
 const role = (id: string, name: string, side: "hq" | "store", rank: number, on: string) => Object.assign(Object.fromEntries(["see_all", "see_company", "see_design", "see_paid", "visits_only", "can_memo", "can_art", "can_cost", "can_pay", "can_draw", "can_create", "chat_in", "chat_st", "chat_pay", "can_invite_store", "can_report", "see_report"].map((k) => [k, on.split(" ").includes(k)])), { id, name, side, rank }) as unknown as Role;
 const BOSS = "see_all can_memo can_art can_cost can_pay can_draw can_create chat_in chat_st chat_pay see_report", SHOP = "can_art can_create chat_st can_report";
 const roles = [role("ceo", "대표", "hq", 1, BOSS), role("lead", "팀장", "hq", 2, BOSS), role("marketer", "마케터", "hq", 3, "see_company can_memo can_art can_cost can_draw can_create chat_in chat_st chat_pay see_report"), role("designer", "디자인", "hq", 4, "see_design can_memo can_art can_draw can_create chat_in chat_st"), role("accountant", "경리", "hq", 5, "see_paid can_cost can_pay chat_pay see_report"),
-  role("owner", "점주", "store", 1, SHOP + " can_invite_store"), role("manager", "점장", "store", 2, SHOP + " can_invite_store"), role("submanager", "매니저", "store", 3, SHOP), role("staff", "직원", "store", 4, "chat_st"), role("parttime", "알바", "store", 5, "visits_only")];
+  role("owner", "점주", "store", 1, SHOP + " can_invite_store"), role("manager", "점장", "store", 2, SHOP + " can_invite_store"), role("submanager", "매니저", "store", 3, SHOP), role("captain", "캡틴", "store", 4, SHOP), role("staff", "직원", "store", 5, "chat_st"), role("parttime", "알바", "store", 6, "visits_only")];
 const companies: Company[] = [["jhk", "정호커"], ["schedule", "스케줄"], ["wefun", "위펀"]].map(([id, name], i) => ({ id, name, sort: i + 1 }));
 /** 매장, 회사, 하루 매출 기준(만원) */
 const SHOPS: [string, string, number][] = [["스케줄 성수", "schedule", 900], ["스케줄 합정", "schedule", 520], ["스케줄 동탄", "schedule", 610], ["더기와 합정", "jhk", 430], ["더기와 압구정", "jhk", 560], ["샤브인서울 합정", "jhk", 380], ["샤브인서울 신용산", "jhk", 410], ["해정집", "jhk", 350], ["대목", "jhk", 290], ["우나 용산", "jhk", 330], ["우나 마곡", "jhk", 300], ["공감 홍대", "jhk", 240], ["공감 합정", "jhk", 260]];
 const stores: Store[] = SHOPS.map(([name, company_id], i) => ({ id: uid(100 + i), company_id, name, sort: i + 1, active: true }));
 const S = (name: string) => stores.find((s) => s.name === name)!.id, HOME = S("해정집");
-const P = { ceo: uid(1), lead: uid(2), mk: uid(3), mk2: uid(4), ds: uid(5), acc: uid(6), staff: uid(7), part: uid(8) }, boss = (store: string) => uid(20 + stores.findIndex((s) => s.id === store));
+const P = { ceo: uid(1), lead: uid(2), mk: uid(3), mk2: uid(4), ds: uid(5), acc: uid(6), staff: uid(7), part: uid(8), cap: uid(9) }, boss = (store: string) => uid(20 + stores.findIndex((s) => s.id === store));
 const BOSSES = ["한가람", "오이든", "문새봄", "배로운", "신해솔", "임다솜", "조아라", "남도담", "권나래", "황시원", "안보람", "송한결", "유가을"];
 const person = (id: string, name: string, role_id: string, is_admin = false): Member => ({ id, name, role_id, is_admin, active: true });
-const members = [person(P.ceo, "강하늘", "ceo", true), person(P.lead, "윤바다", "lead"), person(P.mk, "이가온", "marketer", true), person(P.mk2, "박라온", "marketer"), person(P.ds, "정다온", "designer"), person(P.acc, "최별하", "accountant"), ...stores.map((s, i) => person(boss(s.id), BOSSES[i], i % 4 === 2 ? "owner" : "manager")), person(P.staff, "구름이", "staff"), person(P.part, "나무늘", "parttime")];
+const members = [person(P.ceo, "강하늘", "ceo", true), person(P.lead, "윤바다", "lead"), person(P.mk, "이가온", "marketer", true), person(P.mk2, "박라온", "marketer"), person(P.ds, "정다온", "designer"), person(P.acc, "최별하", "accountant"), ...stores.map((s, i) => person(boss(s.id), BOSSES[i], i % 4 === 2 ? "owner" : "manager")), person(P.cap, "하늬솔", "captain"), person(P.staff, "구름이", "staff"), person(P.part, "나무늘", "parttime")];
 const memberCompanies = [[P.mk, "jhk"], [P.mk, "schedule"], [P.mk, "wefun"], [P.mk2, "schedule"], [P.ds, "jhk"], [P.acc, "jhk"], [P.acc, "wefun"]].map(([member_id, company_id]) => ({ member_id, company_id }));
-const memberStores = [...stores.map((s) => ({ member_id: boss(s.id), store_id: s.id })), { member_id: P.staff, store_id: HOME }, { member_id: P.part, store_id: HOME }];
+const memberStores = [...stores.map((s) => ({ member_id: boss(s.id), store_id: s.id })), { member_id: P.cap, store_id: HOME }, { member_id: P.staff, store_id: HOME }, { member_id: P.part, store_id: HOME }];
 
 // ── 그림 ─────────────────────────────────────────────
 const svg = (w: number, h: number, body: string) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif" text-anchor="middle">${body}</svg>`);
@@ -40,7 +40,7 @@ type Job = Partial<Task> & { id: number; title: string; kind: string; company_id
 const jobs: Job[] = [
   { id: 1, kind: "design", company_id: "jhk", store_id: HOME, title: "겨울 전골 신메뉴 POP", status: 2, priority: 1, assignee: P.ds, created_by: boss(HOME), due: addDays(T0, 1), shared: true, memo: "테이블마다 하나씩, 12장 인쇄 예정.", brief: { used_for: "테이블 POP", size: "A5", copy: "겨울 한정\n얼큰 버섯전골 32,000원", form: { type: "design", make: "POP", goal: "겨울 신메뉴 알리기", point: "겨울 한정이라는 점", tell: "글자는 멀리서도 보이게 크게 부탁드려요.", mood: "따뜻하고 진한 색" } },
     arts: [[poster("겨울 한정", "얼큰 버섯전골 32,000원", "🍲", "#b4512f"), P.ds], [poster("뜨끈한 겨울", "버섯전골 32,000원", "🍲", "#37508a"), P.ds]], photos: [["food", dish("🍲", "#e8d3bf"), "버섯전골"]], talk: [["st", boss(HOME), "가격이 조금 더 크게 보이면 좋겠어요.", 190], ["st", P.ds, "네, 가격을 키운 2번 시안 올렸어요. 확인 부탁드려요.", 45]] },
-  { id: 2, kind: "design", company_id: "jhk", store_id: S("우나 용산"), title: "메뉴 변경: 연어덮밥 가격과 구성", status: 0, priority: 2, created_by: boss(S("우나 용산")), due: addDays(T0, 2), shared: true, brief: { used_for: "", size: "", copy: "", form: { type: "menu", make: "메뉴판, 티오더", sort: "메뉴 변경", when: "다음 주 월요일부터", change: "연어덮밥에 구운 채소가 추가되고 가격이 바뀝니다." } },
+  { id: 2, kind: "design", company_id: "jhk", store_id: S("우나 용산"), title: "메뉴 변경: 연어덮밥 가격과 구성", status: 0, priority: 2, created_by: boss(S("우나 용산")), due: addDays(T0, 2), shared: true, brief: { used_for: "", size: "", copy: "", form: { type: "menu", make: "메뉴판, 티오더", sort: "메뉴 변경", when: `${+addDays(T0, 5).slice(5, 7)}/${+addDays(T0, 5).slice(8)}부터`, change: "연어덮밥에 구운 채소가 추가되고 가격이 바뀝니다." } },
     items: [{ name: "연어덮밥", price: 16000, ing: "연어, 밥, 구운 채소, 간장 소스", desc: "두툼한 연어와 구운 채소를 올린 덮밥", en: { name: "Salmon rice bowl", desc: "Rice topped with thick-cut salmon and roasted vegetables" }, zh: { name: "三文鱼盖饭", desc: "铺满厚切三文鱼和烤蔬菜的盖饭" }, ja: { name: "サーモン丼", desc: "厚切りサーモンと焼き野菜をのせた丼" } }], photos: [["food", dish("🍣", "#d9e6ea"), "연어덮밥"]] },
   { id: 3, kind: "design", company_id: "jhk", store_id: S("더기와 압구정"), title: "점심 특선 메뉴판", status: 1, assignee: P.ds, created_by: P.mk, due: addDays(T0, 3), shared: true, brief: { used_for: "테이블 메뉴판", size: "A4 양면", copy: "점심 특선 11:30~15:00", form: { type: "design", make: "메뉴판", goal: "점심 손님 늘리기", point: "점심에만 되는 가격" } }, arts: [[poster("점심 특선", "11:30 ~ 15:00", "🍱", "#2f6b57"), P.ds]] },
   { id: 4, kind: "design", company_id: "jhk", store_id: S("샤브인서울 합정"), title: "티오더 첫 화면 이미지", status: 1, assignee: P.ds, created_by: P.mk, due: addDays(T0, 5), brief: { used_for: "티오더 첫 화면", size: "1280×800", copy: "따뜻한 샤브 한 상", form: { type: "design", make: "티오더", goal: "세트 메뉴 추천", point: "2인 세트" } } },
@@ -118,8 +118,12 @@ const logins = stores.flatMap((s, i) => [["naver", true], ["catch", i !== 4]].ma
 const lists = [["t1", "더기와 합정", "trial", "10팀", "5만원 식사권"], ["t2", "스케줄 성수", "wanghong", "4팀", "15만원 식사권"], ["t3", "스케줄 성수", "mukstar", "", "시그니처 음료와 디저트"], ["t4", "해정집", "mukstar", "", "버섯전골 2인"]].map(([id, name, kind, goal, offer]) => ({ id, name, kind: kind as Trial["kind"], company_id: stores.find((s) => s.name === name)!.company_id, store_id: S(name), active: true, goal, offer, url: "", synced_at: ago(20) }));
 const visits: (Visit & { list: Any })[] = lists.flatMap((l, i) => Array.from({ length: i < 2 ? 7 : 4 }, (_, k) => {
   const d = k - (i < 2 ? 4 : 1), state: Visit["state"] = d < 0 ? (i === 0 && k === 1 ? "noshow" : "done") : "wait";
-  return { list_id: l.id, key: `${l.id}-${k}`, no: k + 1, name: `예시 계정 ${"가나다라"[i]}${k + 1}`, followers: `${(1.2 + rnd(l.id + k) * 8).toFixed(1)}만`, visit_at: at(d, d === 0 ? ["17:00", "18:30", "15:00", "20:00"][i] : pick(["13:00", "15:00", "18:00", "19:30"], l.id + k)), offer: l.offer, people: `${1 + (k % 3)}명`, note: k === 5 ? "창가 자리 요청" : "", state, post_url: "", review_url: "", link: "", list: { name: l.name, kind: l.kind, company_id: l.company_id } };
+  return { list_id: l.id, key: `${l.id}-${k}`, no: k + 1, name: `예시 계정 ${"가나다라"[i]}${k + 1}`, followers: `${(1.2 + rnd(l.id + k) * 8).toFixed(1)}만`, visit_at: at(d, d === 0 ? ["17:00", "18:30", "15:00", "20:00"][i] : pick(["13:00", "15:00", "18:00", "19:30"], l.id + k)), offer: l.offer, people: `${1 + (k % 3)}명`, note: k === 5 ? "창가 자리 요청" : "", state, post_url: "", review_url: "", link: "", list: { name: l.name, kind: l.kind, company_id: l.company_id, store_id: l.store_id } };
 }));
+
+// ── 함께 쓰는 달력 ───────────────────────────────────────
+const plan = (id: number, kind: string, title: string, d: number, at: string | null, who: Any, x: Any = {}) => ({ id, kind, title, day: addDays(T0, d), at, repeat: "", until: null, memo: "", everyone: false, people: [] as string[], stores: [] as string[], companies: [] as string[], created_by: P.ceo, ...who, ...x });
+const events = [plan(1, "conference", "주간 회의", -14 - ((weekday(T0) + 6) % 7), "10:00:00", { companies: ["jhk", "schedule"] }, { repeat: "week", memo: "지난주 매출과 이번 주 할 일" }), plan(2, "meeting", "해정집 신메뉴 시식", 0, "16:00:00", { stores: [HOME], people: [P.mk, P.ds] }, { created_by: P.mk, memo: "버섯전골 간 맞추기" }), plan(3, "pnl", "손익 보고", 3, null, { everyone: true }, { repeat: "month", memo: "매장마다 손익표 올리기" }), plan(4, "meeting", "예시카페 미팅", 2, "14:00:00", { companies: ["wefun"] }, { created_by: P.mk }), plan(5, "etc", "소방 점검", 5, "11:00:00", { stores: [HOME] }, { created_by: boss(HOME) })];
 
 // ── 지출 ─────────────────────────────────────────────
 const spend = (id: number, d: number, store: string | null, company_id: string, part: string, pay_by: Expense["pay_by"], category: string, payee: string, amount: number, status = 0, memo = "", reply = ""): Expense => ({ id, company_id, store_id: store && S(store), day: addDays(T0, d), part, pay_by, category, payee, memo, amount, account: pay_by === "transfer" ? "예시은행 000-000-000000" : "", files: [], status, reply, created_by: store ? boss(S(store)) : P.mk, created_at: at(d, "11:00"), paid_by: status === 1 ? P.acc : null, paid_at: status === 1 ? at(d, "16:00") : null });
@@ -135,29 +139,30 @@ function world(roleId: string) {
   const inShop = (id: unknown) => (r.side === "store" ? own.includes(id as string) : cos.includes(stores.find((s) => s.id === id)?.company_id ?? "")), shopMade = (id: string) => memberStores.some((m) => m.member_id === id);
   const hears = (c: Task["last_channel"]) => (c === "in" ? r.chat_in : c === "st" ? r.chat_st : c === "pay" ? r.chat_pay : false);
   const mine = tasks.filter((t) => (r.side === "store" ? own.includes(t.store_id!) && (t.shared || shopMade(t.created_by)) : cos.includes(t.company_id) && (!r.see_design || t.kind === "design") && (!r.see_paid || t.amount !== null)));
-  const job = (id: number) => jobs.find((j) => j.id === id)!, ids = new Set(mine.map((t) => t.id)), base = (t: Task) => { const { memo, brief, items, arts, photos, talk, ...x } = t as Task & Job; void memo; void brief; void items; void arts; void photos; void talk; return x; };
+  const job = (id: number) => jobs.find((j) => j.id === id)!, base = (t: Task) => { const { memo, brief, items, arts, photos, talk, ...x } = t as Task & Job; void memo; void brief; void items; void arts; void photos; void talk; return x; };
   const shown = mine.map((t) => { const talk = (job(t.id).talk ?? []).filter((x) => hears(x[0])), l = talk.at(-1); return { ...base(t), ...(!r.can_cost && { amount: null, payee: null, cost_status: null }), ...(!r.can_art && { last_path: null }), last_channel: l?.[0] ?? null, last_author: l?.[1] ?? null, last_body: l?.[2] ?? null, last_at: l ? ago(l[3]) : null, unread: l && l[1] !== me ? 1 : 0 }; });
   const seat = (x: (typeof allRooms)[number]): string[] => x.kind === "notice" ? members.map((m) => m.id) : x.kind === "hq" ? members.filter((m) => roles.find((k) => k.id === m.role_id)!.side === "hq").map((m) => m.id) : x.kind === "group" ? [P.mk, P.ds, P.lead] : x.kind === "dm" ? [P.mk, P.ds] : [P.ceo, P.lead, ...memberCompanies.filter((m) => m.company_id === x.company_id && (x.kind === "company" || m.member_id !== P.acc)).map((m) => m.member_id), ...(x.store_id ? memberStores.filter((m) => m.store_id === x.store_id && m.member_id !== P.part).map((m) => m.member_id) : [])];
   const rooms = allRooms.filter((x) => seat(x).includes(me)).map((x) => { const l = posts.filter((p) => p.room_id === x.id), z = l.at(-1)!; return { ...x, peer: x.kind === "dm" ? seat(x).find((m) => m !== me)! : null, last_body: z.body, last_author: z.author, last_at: z.created_at, last_file: !!z.file_path, last_image: z.is_image, last_deleted: false, unread: Date.now() - +new Date(z.created_at) < 200 * 6e4 && z.author !== me ? 1 : 0 }; }).sort((a, b) => b.last_at.localeCompare(a.last_at));
   const roomIds = new Set(rooms.map((x) => x.id)), reads = reports.filter((x) => (x.part === "work" ? r.see_all || x.author === me || (r.see_company && x.author !== P.ds) : r.can_report || r.see_report ? inShop(x.store_id) : false)), trials = r.see_paid || r.see_design ? [] : lists.filter((l) => inShop(l.store_id));
+  const masked = r.side === "store" && !r.can_report;   // 직원·알바는 손님 연락처 없는 예약만
   const tables: Record<string, Any[]> = {
-    members, roles, companies, stores, member_companies: memberCompanies, member_stores: memberStores,
+    members, roles, companies, stores: r.side === "store" ? stores.filter((s) => own.includes(s.id)) : stores, member_companies: memberCompanies, member_stores: memberStores,
     task_notes: r.can_memo ? mine.map((t) => ({ task_id: t.id, memo: job(t.id).memo ?? "" })) : [],
-    design_briefs: r.can_art ? mine.filter((t) => job(t.id).brief).map((t) => { const j = job(t.id), f = (j.brief!.form ?? {}) as Any; return { task_id: t.id, ...j.brief, form: { ...f, ...(j.items && { items: j.items }) }, make: f.make ?? null }; }) : [],
+    design_briefs: r.can_art ? mine.filter((t) => job(t.id).brief).map((t) => { const j = job(t.id), f = (j.brief!.form ?? {}) as Any; return { task_id: t.id, ...j.brief, form: { ...f, ...(j.items && { items: j.items }) }, make: f.make ?? null, type: f.type ?? null, when: f.when ?? null }; }) : [],
     design_versions: r.can_art ? mine.flatMap((t) => (job(t.id).arts ?? []).map(([path, by], i) => ({ id: t.id * 10 + i, task_id: t.id, no: i + 1, path, uploaded_by: by, created_at: ago(300 - i * 250) }))) : [],
     design_photos: r.can_art ? mine.flatMap((t) => (job(t.id).photos ?? []).map(([slot, path, caption], i) => ({ id: t.id * 10 + i, task_id: t.id, slot, path, caption, added_by: t.created_by, created_at: ago(600) }))) : [],
     messages: mine.flatMap((t) => (job(t.id).talk ?? []).filter((x) => hears(x[0])).map(([channel, author, body, m], i) => ({ id: t.id * 10 + i, task_id: t.id, channel, author, body, created_at: ago(m) }))),
     reports: reads, report_comments: comments.filter((c) => reads.some((x) => x.id === c.report_id)), report_checks: checks.filter((c) => reads.some((x) => x.id === c.report_id)),
-    boards: boards.filter((b) => inShop(b.store_id) && !r.see_paid) as Any[], voc_posts: r.see_paid || r.see_design ? [] : vocPosts.filter((v) => inShop(v.store_id)), site_logins: r.side === "hq" ? logins.filter((l) => inShop(l.store_id)) : [],
+    boards: boards.filter((b) => inShop(b.store_id) && !r.see_paid && !r.see_design && !(b.kind === "book" && masked) && !(b.kind === "voc" && r.visits_only)) as Any[],
+    events: events.filter((e) => e.created_by === me || r.see_all || e.everyone || e.people.includes(me) || e.stores.some((s) => own.includes(s)) || (r.side === "hq" && e.companies.some((c) => cos.includes(c)))) as Any[], voc_posts: r.see_paid || r.see_design ? [] : (vocPosts.filter((v) => inShop(v.store_id)) as Any[]), site_logins: r.side === "hq" ? logins.filter((l) => inShop(l.store_id)) : [],
     trial_visits: visits.filter((v) => trials.some((l) => l.id === v.list_id)),
     expenses: (r.can_cost || r.can_report ? expenses.filter((e) => (r.side === "store" ? inShop(e.store_id) : cos.includes(e.company_id))) : []) as Any[],
-    room_posts: posts.filter((p) => roomIds.has(p.room_id)), room_reads: rooms.map((x) => ({ room_id: x.id, pinned: x.kind === "notice", hidden_at: null })), room_folders: roleId === "marketer" ? [{ id: uid(900), name: "촬영", items: [{ room_id: group }, { room_id: shop(0) }] }] : [],
+    room_posts: posts.filter((p) => roomIds.has(p.room_id)) as Any[], room_reads: rooms.map((x) => ({ room_id: x.id, pinned: x.kind === "notice", hidden_at: null })), room_folders: roleId === "marketer" ? [{ id: uid(900), name: "촬영", items: [{ room_id: group }, { room_id: shop(0) }] }] : [],
   };
   const news = r.see_company || r.see_design ? mine.filter((t) => (job(t.id).brief?.form as Any)?.type === "menu").map((t) => t.id) : [];
   const rpc: Record<string, (p: Any) => unknown> = {
     task_summaries: () => shown, unseen_changes: () => news,
     read_task: (p) => { const t = shown.find((x) => x.id === p.p_task); if (t) t.unread = 0; const i = news.indexOf(p.p_task as number); if (i >= 0) news.splice(i, 1); return null; },
-    change_seen: (p) => (r.can_art && ids.has(p.p_task as number) && (job(p.p_task as number).brief?.form as Any)?.type === "menu" ? [P.ceo, P.lead, P.mk, P.ds].map((member_id, i) => ({ member_id, seen_at: member_id === me ? ago(1) : i % 3 ? ago(30 * i) : null })) : []),
     menu_check: () => [{ member_id: null, checked_at: null, may: r.side === "store", fix: r.side === "store" }],
     room_summaries: () => rooms, read_room: (p) => { const x = rooms.find((y) => y.id === p.p_room); if (x) x.unread = 0; return null; }, removed_rooms: () => [],
     room_seats: (p) => { const x = allRooms.find((y) => y.id === p.p_room); return x ? seat(x).map((member_id) => ({ member_id, read_at: member_id === me || rnd(member_id + x.id) > 0.3 ? ago(1) : ago(5000), since: ago(90000) })) : []; },
@@ -166,8 +171,36 @@ function world(roleId: string) {
     signups_waiting: () => (r.see_all || roleId === "marketer" ? [{ user_id: uid(950), name: "도도해", email: "sample@example.com", phone: "01000000000", company_id: "jhk", store_id: S("대목"), role_id: "staff", title: "", created_at: ago(70) }] : []),
     member_cards: () => members.filter((m) => m.id === me || r.see_all || members.find((x) => x.id === me)!.is_admin || (r.can_invite_store && memberStores.some((s) => s.member_id === m.id && own.includes(s.store_id)))).map((m) => ({ member_id: m.id, email: "sample@example.com", phone: "01000000000", title: "" })),
     sheet_status: () => ({ key: true, ready: true, trials: ago(20), lists: lists.length, collect: true, boards: ago(35) }), my_signup: () => null,
+    item_notes: () => notes().map(({ who, born, ...n }) => { const l = people(n.kind, n.ref), key = n.kind + n.ref; return { ...n, seen: l.filter((x) => x.seen_at && x.member_id !== who).length, emojis: l.map((x) => x.emoji).filter(Boolean), star: starred.has(key), fresh: who !== me && Date.now() - +new Date(born) < 12 * 36e5 && !opened.has(key) }; }),
+    item_people: (p) => people(String(p.p_kind), String(p.p_ref)),
+    mark_item: (p) => { opened.add(`${p.p_kind}${p.p_ref}`); return p.p_kind === "task" ? rpc.read_task({ p_task: Number(p.p_ref) }) : null; },
+    cheer_item: (p) => { cheers.set(`${p.p_kind}${p.p_ref}`, String(p.p_emoji)); return null; },
+    star_item: (p) => { const k = `${p.p_kind}${p.p_ref}`; if (p.p_on) starred.add(k); else { starred.delete(k); const t = shown.find((x) => p.p_kind === "task" && String(x.id) === p.p_ref); if (t) t.priority = 0; } return null; },
+    react: (p) => { const x = tables.room_posts.find((y) => y.id === p.p_post); if (x) x.reactions = [...(x.reactions as { member_id: string }[]).filter((y) => y.member_id !== me), ...(p.p_emoji ? [{ member_id: me, emoji: p.p_emoji }] : [])]; return null; },
+    save_voc: (p) => { const x = tables.voc_posts.find((y) => y.id === p.p_id); if (x) Object.assign(x, { kind: p.p_kind, body: p.p_body, edited_at: ago(0) }); else tables.voc_posts.push({ id: ++no, store_id: p.p_store, day: p.p_day, kind: p.p_kind, author: me, body: p.p_body, created_at: ago(0), edited_at: null }); return null; },
+    my_books: (p) => (masked ? boards.filter((b) => b.kind === "book" && inShop(b.store_id) && (p.p_days as string[]).includes(b.day)).map((b) => { const d = b.data as Book; return { ...b, data: { asof: d.asof, rows: d.rows.map(({ tel, ...x }) => (void tel, x)) } }; }) : []),
+    shoots: (p) => (r.see_design ? tasks.filter((t) => t.visit_at && cos.includes(t.company_id) && dayKey(t.visit_at) >= String(p.p_from) && dayKey(t.visit_at) <= String(p.p_to)).map(({ id, title, kind, company_id, store_id, visit_at, status }) => ({ id, title, kind, company_id, store_id, visit_at, status })) : []),
+    save_event: (p) => { const e = p.p as Any, x = tables.events.find((y) => y.id === e.id); if (x) Object.assign(x, e); else tables.events.push({ created_by: me, ...e, id: e.id ?? ++no }); return e.id ?? no; },
+    drop_event: (p) => { tables.events = tables.events.filter((x) => x.id !== p.p_id); return null; },
+    drop_voc: (p) => { tables.voc_posts = tables.voc_posts.filter((x) => x.id !== p.p_id); return null; },
   };
-  return { tables, rpc };
+  // 확인·이모티콘·중요 표시: 볼 수 있는 사람을 어림잡아 정하고, 누른 것은 이 창에서만 바뀐다
+  const opened = new Set<string>(), cheers = new Map<string, string>(), starred = new Set<string>([`voc${HOME}:${T0}`, `report${last.id}`]);
+  const notes = () => [...shown.map((t) => ({ kind: "task", ref: String(t.id), store_id: t.store_id, day: null as string | null, part: null as unknown, who: t.created_by, born: rnd("new" + t.id) > 0.8 ? ago(100) : ago(3000) })), ...reads.filter((x) => String(x.day) > addDays(T0, -14)).map((x) => ({ kind: "report", ref: String(x.id), store_id: x.store_id as string | null, day: x.day as string | null, part: x.part, who: x.author as string, born: x.created_at as string })), ...tables.boards.filter((b) => b.kind === "voc").map((b) => ({ kind: "voc", ref: `${b.store_id}:${b.day}`, store_id: b.store_id as string | null, day: b.day as string | null, part: null as unknown, who: b.updated_by as string, born: b.updated_at as string }))];
+  const people = (kind: string, ref: string) => { const n = notes().find((x) => x.kind === kind && x.ref === ref); if (!n) return []; const t = shown.find((x) => kind === "task" && String(x.id) === ref), co = t?.company_id ?? stores.find((s) => s.id === n.store_id)?.company_id ?? "jhk", key = kind + ref;
+    return members.filter((m) => { const k = roles.find((x) => x.id === m.role_id)!; return k.see_all || m.id === n.who || m.id === t?.assignee || (k.side === "hq" ? memberCompanies.some((c) => c.member_id === m.id && c.company_id === co) && (k.see_design ? t?.kind === "design" : k.see_paid ? kind === "report" || t?.amount != null : true) : m.id !== P.part && (!t || t.shared || shopMade(t.created_by)) && memberStores.some((s) => s.member_id === m.id && s.store_id === n.store_id)); })
+      .map((m) => { const saw = m.id === me ? opened.has(key) : m.id === n.who || rnd(m.id + key) > 0.45; return { member_id: m.id, seen_at: saw ? (m.id === me ? ago(0) : ago(5 + Math.round(rnd(key + m.id) * 200))) : null, emoji: m.id === me ? cheers.get(key) ?? "" : saw && m.id !== n.who && rnd("e" + m.id + key) > 0.6 ? pick(["👍", "❤️", "✅"], m.id + key) : "" }; }); };
+  // 예시에서 보낸 글과 바꾼 상태. 새로 고치면 사라진다
+  let no = 1e6;
+  const write = (table: string, method: string, body: Any, q: URLSearchParams): Any[] | null => {
+    const row = { id: ++no, author: me, created_at: ago(0), ...body };
+    if (method === "POST" && table === "messages") { tables.messages.push(row); const t = shown.find((x) => x.id === body.task_id); if (t) Object.assign(t, { last_body: body.body, last_author: me, last_at: row.created_at, last_channel: body.channel }); return [row]; }
+    if (method === "POST" && table === "report_comments") { tables.report_comments.push(row); comments.push(row as unknown as (typeof comments)[number]); return [row]; }
+    if (method === "POST" && table === "room_posts" && !body.file_path) { const to = tables.room_posts.find((x) => x.id === body.reply_to); tables.room_posts.push({ file_path: null, file_name: null, is_image: false, deleted: false, edited_at: null, reply_to: null, reactions: [], ...row, reply: to ?? null }); const x = rooms.find((y) => y.id === body.room_id); if (x) Object.assign(x, { last_body: body.body, last_author: me, last_at: row.created_at, last_file: false, last_image: false }); return [row]; }
+    if (method === "PATCH" && (table === "tasks" || table === "task_costs")) { const t = shown.find((x) => `eq.${x.id}` === q.get(table === "tasks" ? "id" : "task_id")); if (!t) return null; Object.assign(t, table === "tasks" ? body : { cost_status: body.status }); return [{ id: t.id, task_id: t.id }]; }
+    return null;
+  };
+  return { tables, rpc, write };
 }
 
 // ── 화면이 보내는 물음에 답하기 ──────────────────────────────
@@ -189,7 +222,7 @@ const either = (row: Any, s: string): boolean => cut(s.slice(1, -1)).some((p) =>
 const one = (row: Any, s: string) => { const i = s.indexOf("."); return test(row[s.slice(0, i)], s.slice(i + 1)); };
 function read(rows: Any[], q: URLSearchParams) {
   let l = rows; const sort = q.get("order");
-  for (const [k, v] of q) { if (["select", "order", "limit", "offset", "columns"].includes(k)) continue; l = k === "or" ? l.filter((r) => either(r, v)) : l.filter((r) => test(r[k === "form->>make" ? "make" : k], v)); }
+  for (const [k, v] of q) { if (["select", "order", "limit", "offset", "columns"].includes(k)) continue; l = k === "or" ? l.filter((r) => either(r, v)) : l.filter((r) => test(r[k === "form->>make" ? "make" : k === "form->>type" ? "type" : k], v)); }
   if (sort) { const by = sort.split(",").map((x) => x.split(".")); l = [...l].sort((a, b) => { for (const [k, dir] of by) { if (a[k] == null || b[k] == null) { if (a[k] == b[k]) continue; return a[k] == null ? 1 : -1; } const c = order(a[k], b[k]); if (c) return dir === "desc" ? -c : c; } return 0; }); }
   return q.get("limit") ? l.slice(0, Number(q.get("limit"))) : l;
 }
@@ -199,6 +232,7 @@ export async function answer(r: Request, roleId: string): Promise<Response> {
   now ??= world(roleId); const u = new URL(r.url), rpc = u.pathname.match(/\/rest\/v1\/rpc\/(\w+)$/)?.[1], table = u.pathname.match(/\/rest\/v1\/(\w+)$/)?.[1];
   if (rpc && now.rpc[rpc]) return json(now.rpc[rpc](await r.json().catch(() => ({}))));
   if (table && r.method === "GET" && now.tables[table]) return json(read(now.tables[table], u.searchParams));
+  if (table && r.method !== "GET") { const out = now.write(table, r.method, (await r.json().catch(() => ({}))) as Any, u.searchParams); if (out) return json(out, r.method === "POST" ? 201 : 200); }
   if (u.pathname.endsWith("/functions/v1/weather")) return json(Object.fromEntries(((await r.json()) as { days: string[] }).days.map((d) => [d, sky(d)])));
   if (u.pathname.endsWith("/functions/v1/describe") && r.method === "GET") return json({ on: false });
   return json({ message: DEMO_NO, error: DEMO_NO }, 400);

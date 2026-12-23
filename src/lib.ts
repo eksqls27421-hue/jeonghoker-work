@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { Base, Channel, Part, ReportRow, Room, Signup, Task, Topic, Waiting } from "./api";
+import type { Base, Channel, Note, Part, ReportRow, Room, Signup, Task, Topic, Waiting } from "./api";
 
 export const STATUS = ["요청", "진행 중", "확인 대기", "완료"];
 export const COST = ["승인 대기", "지급 대기", "지급 완료"];
@@ -22,7 +22,7 @@ export const won = (n: number) => n.toLocaleString("ko-KR") + "원";
 
 /** tasks는 맨 위에서 고른 회사(co)의 업무만. co가 비면 전체 */
 type RunFn = (f: () => Promise<unknown>, done?: string) => Promise<boolean>;
-export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; waiting: Waiting[]; signups: Signup[]; /** 안 본 메뉴 변경 */ changes: number[]; tick: Record<Topic, number>; co: string; setCo: (id: string) => void; reload: () => Promise<void>; reloadRooms: () => Promise<void>; reloadSpend: () => Promise<void>; /** 저장하고 업무 목록까지 다시 읽는다 */ run: RunFn; /** 저장만 하고 화면이 스스로 다시 읽는다 */ quick: RunFn; open: (id: number) => void; create: (preset?: Partial<Task>) => void };
+export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; waiting: Waiting[]; signups: Signup[]; /** 안 본 메뉴 변경 */ changes: number[]; /** 확인·이모티콘·중요 표시 */ notes: Map<string, Note>; reloadNotes: () => Promise<void>; tick: Record<Topic, number>; co: string; setCo: (id: string) => void; reload: () => Promise<void>; reloadRooms: () => Promise<void>; reloadSpend: () => Promise<void>; /** 저장하고 업무 목록까지 다시 읽는다 */ run: RunFn; /** 저장만 하고 화면이 스스로 다시 읽는다 */ quick: RunFn; open: (id: number) => void; create: (preset?: Partial<Task>) => void };
 export const AppCtx = createContext<App>(null!);
 export const useApp = () => useContext(AppCtx);
 

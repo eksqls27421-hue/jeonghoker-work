@@ -33,14 +33,6 @@ export function titleOf(id: string, v: Answers) {
   return one(v.point) || one(v.goal) || (one(v.used_for) ? `${one(v.used_for)} 디자인` : "디자인 요청");
 }
 export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.ing && `재료 ${m.ing}`].filter(Boolean).join(" / ");
-export function textOf(id: string, shop: string, v: Answers, photos: Record<Slot, number>, items: MenuItem[] = []) {
-  const f = formOf(id), out = [`[${f.name}]`, `매장명: ${shop}`];
-  if (v.make && id !== "hire") out.push(`제작물 종류: ${v.make}`);
-  for (const x of f.fields) { const a = (v[x.k] ?? "").trim(); if (a || !x.optional) out.push(`${x.name}:${a.includes("\n") ? "\n" : " "}${a}`); }
-  if (items.length) out.push("메뉴별:", ...items.map((m) => `- ${itemText(m)}`));
-  for (const p of f.photos) if (photos[p.slot]) out.push(`${p.name}: ${photos[p.slot]}장`);
-  return out.join("\n");
-}
 
 const flat = (s: string) => s.replace(/\([^)]*\)/g, "").replace(/[\s*·•▶■□\-[\]]/g, "");
 const LABELS = FORMS.flatMap((f) => [...f.fields.map((x) => ({ f: f.id, k: x.k, key: flat(x.name) })), ...f.photos.map((p) => ({ f: f.id, k: "", key: flat(p.name) }))]);

@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { loadDetail, loadSeen, markRead, patchTask, removeTask, saveForm, saveTask, send, uploadDesign, type Channel, type Detail, type MenuItem, type Seen, type Task } from "../api";
+import { loadDetail, markRead, patchTask, removeTask, saveForm, saveTask, send, uploadDesign, type Channel, type Detail, type MenuItem, type Task } from "../api";
 import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, isLate, KIND, manages, myCompanies, nameOf, place, PRIORITY, STATUS, today, useApp, won } from "../lib";
-import { Fold, Long, Picture, Sheet, Tag, useDrop } from "../ui";
-import { answersOf, formOf, FORMS, itemText, MAKES, makesOf, readForm, split, textOf, titleOf, type Answers } from "../forms";
-import { sendOut, storeIn } from "../boards";
+import { Fold, Long, Notice, Picture, Sheet, Tag, useDrop } from "../ui";
+import { answersOf, formOf, FORMS, itemText, MAKES, makesOf, readForm, split, titleOf, type Answers } from "../forms";
+import { storeIn } from "../boards";
 import { MenuText } from "./MenuText";
+import { Marks } from "../marks";
 import { PayAction } from "./More";
-import { PendingPhotos, putPending, TaskPhotos, type Pending } from "./Photos";
+import { PendingPhotos, putPending, shortOf, TaskPhotos, type Pending } from "./Photos";
 
 export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void; onEdit: (d: Detail) => void }) {
   const a = useApp(), r = a.role, [d, setD] = useState<Detail>(), [bad, setBad] = useState(false), stamp = `${t.id}|${t.last_at}|${t.versions}|${t.status}`;
   const load = useCallback(() => loadDetail(t.id).then((x) => { setD(x); setBad(false); }, () => setBad(true)), [t.id]);
   useEffect(() => { void load(); }, [load, stamp]);
-  const fresh = a.changes.includes(t.id), { reload: again } = a;
-  useEffect(() => { if (fresh) markRead(t.id).then(again, () => {}); }, [fresh, t.id, again]);
   const chans = channelsOf(a, t), judge = manages(a), store = r.side === "store";
   return (
     <Sheet label={t.title} onClose={onClose}>
       <header className="head sm"><div><Tag t={t} />{t.priority > 0 && <em className={`tag ${t.priority === 2 ? "hot" : ""}`}>{PRIORITY[t.priority]}</em>}<em className={`tag t${t.status}`}>{STATUS[t.status]}</em><h1>{t.title}</h1></div><button onClick={onClose}>닫기</button></header>
       <p className="sumline">{place(a, t)} · <span className={isLate(t) ? "late" : ""}>마감 {fmtDay(t.due)}</span>{t.visit_at && ` · 촬영·방문 ${fmtTime(t.visit_at)}`}</p>
       {canMove(a, t) && <div className="seg four" role="group" aria-label="진행 상태">{STATUS.map((s, i) => <button key={s} aria-pressed={t.status === i} disabled={!judge && (i === 3 || t.status === 3)} onClick={() => a.run(() => patchTask(t.id, { status: i }), `‘${s}’로 바꿨어요.`)}>{s}</button>)}</div>}
+      <Marks kind="task" id={t.id} author={t.created_by} priority={t.priority} />
       {bad && <p className="empty">자세한 내용을 불러오지 못했어요. <button onClick={() => void load()}>다시 시도</button></p>}
       {!d && !bad && <p className="empty">불러오는 중</p>}
       {d && <>
@@ -28,21 +28,12 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
           {judge && <>{t.store_id && <label className="ck"><input type="checkbox" checked={t.shared} onChange={(e) => a.run(() => patchTask(t.id, { shared: e.target.checked }), t.shared ? "매장에 숨겼어요." : "이제 매장에도 보여요.")} />매장에 공개</label>}
             <div className="btns"><button onClick={() => onEdit(d)}>내용 수정</button>{r.see_all && <Remove t={t} onDone={onClose} />}</div></>}
         </Fold>
-        {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <><MenuText t={t} saved={d.brief.items} reload={load} /><SeenBy key={`${fresh}`} t={t} /></>}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
+        {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <><MenuText t={t} saved={d.brief.items} reload={load} /></>}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
         {t.amount !== null && <Fold title="비용" sum={`${won(t.amount)} · ${COST[t.cost_status!]}`}><dl><dt>받는 곳</dt><dd>{t.payee || "미정"}</dd></dl><div className="btns"><PayAction t={t} /></div></Fold>}
         {chans.length > 0 && <Talk t={t} d={d} chans={chans} reload={load} open={t.unread > 0 || store} />}
       </>}
     </Sheet>
   );
-}
-
-/** 메뉴 변경은 담당 디자이너와 마케터가 모두 알아야 해서 누가 봤는지 보여준다 */
-function SeenBy({ t }: { t: Task }) {
-  const a = useApp(), [l, setL] = useState<Seen[]>([]);
-  useEffect(() => { let on = true; loadSeen(t.id).then((x) => on && setL(x), () => { /* 확인 표시는 없어도 된다 */ }); return () => { on = false; }; }, [t.id, a.tick.tasks]);
-  if (!l.length) return null;
-  const n = l.filter((x) => x.seen_at).length;
-  return <Fold title="디자이너·마케터 확인" sum={n === l.length ? "모두 봤어요" : `${l.length}명 중 ${n}명`}>{l.map((x) => <p key={x.member_id} className="seenrow"><b>{nameOf(a, x.member_id)}</b><span className={x.seen_at ? "hint" : "late"}>{x.seen_at ? fmtTime(x.seen_at) : "아직 안 봤어요"}</span></p>)}</Fold>;
 }
 
 function Remove({ t, onDone }: { t: Task; onDone: () => void }) {
@@ -51,14 +42,13 @@ function Remove({ t, onDone }: { t: Task; onDone: () => void }) {
 }
 
 function Art({ t, d, judge }: { t: Task; d: Detail; judge: boolean }) {
-  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, form = formOf(d.brief?.form.type), ans = answersOf(d.brief), count = (x: "food" | "ref") => d.photos.filter((p) => p.slot === x).length, may = a.role.can_draw && t.status < 3;
+  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, form = formOf(d.brief?.form.type), ans = answersOf(d.brief), may = a.role.can_draw && t.status < 3;
   const put = async (f: File) => { setBusy(true); await a.run(() => uploadDesign(t.id, f), "시안을 올렸어요. 확인 대기로 바뀌었어요."); setBusy(false); }, { over, drop } = useDrop((l) => { if (!busy) void put(l[0]); }, may);
   return (
     <div className={over ? "dropzone over" : "dropzone"} {...drop}><Fold title="디자인" sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : "아직 시안 없음"} open={t.status < 3}>
       {v && <Picture path={v.path} alt={`${v.no}차 시안`} big />}
       <h3 className="formname">{form.name}{makesOf(ans.make).map((x) => <em key={x} className="tag">{x}</em>)}</h3>
       <dl><dt>매장명</dt><dd>{place(a, t)}</dd>{form.fields.filter((q) => !q.optional || ans[q.k]).map((q) => <div key={q.k} className="dlrow"><dt>{q.name}</dt><dd>{ans[q.k] ? <Long text={ans[q.k]} /> : "미정"}</dd></div>)}{d.brief?.items.length ? <><dt>메뉴별</dt><dd>{d.brief.items.map((m, i) => <p key={i}>{itemText(m)}</p>)}</dd></> : null}</dl>
-      <div className="btns"><button onClick={async () => { let m = ""; if (await a.quick(async () => { m = await sendOut(textOf(form.id, place(a, t), ans, { food: count("food"), ref: count("ref") }, d.brief?.items)); }) && m) await a.quick(async () => {}, m); }}>양식대로 카톡에 보내기</button></div>
       <div className="btns">{judge && t.status === 2 && <><button className="main" onClick={() => a.run(() => patchTask(t.id, { status: 3 }), "시안을 확정했어요.")}>이 시안으로 확정</button><button onClick={() => a.run(() => patchTask(t.id, { status: 1 }), "작업 중으로 돌렸어요. 대화에 고칠 점을 남겨주세요.")}>수정 요청</button></>}
         {may && <><button disabled={busy} onClick={() => file.current!.click()}>{busy ? "올리는 중" : "시안 올리기"}</button><input ref={file} type="file" accept="image/*" hidden aria-label="시안 이미지" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void put(f); }} /><span className="dragtip">시안을 여기로 끌어다 놓아도 돼요</span></>}</div>
       {old.length > 0 && <Fold title="이전 시안" sum={`${old.length}개`}>{old.map((x) => <figure key={x.id}><Picture path={x.path} alt={`${x.no}차 시안`} big /><figcaption>{x.no}차 · {nameOf(a, x.uploaded_by)} · {fmtTime(x.created_at)}</figcaption></figure>)}</Fold>}
@@ -80,7 +70,7 @@ function TalkBody({ t, d, chans, reload }: { t: Task; d: Detail; chans: Channel[
   const put = (v: string) => { setText(v); drafts.set(key, v); };
   return <>
     <div className="chips" role="group" aria-label="대화 상대">{chans.map((c) => <button key={c} aria-pressed={c === ch} onClick={() => setPick(c)}>{CHANNEL[c].name}</button>)}</div>
-    <p className="hint">보는 사람: {CHANNEL[ch].who}</p>
+    <p className="hint">보는 사람: {CHANNEL[ch].who}. 보내면 {{ in: "담당자, 요청한 사람, 이 대화에 쓴 사람", st: "담당자, 요청한 사람, 매장 사람", pay: "담당자, 요청한 사람, 경리" }[ch]}에게 알림이 가요.</p>
     <div className="msgs">{list.map((m) => <div key={m.id} className={m.author === a.me.id ? "msg me" : "msg"}><small>{nameOf(a, m.author)} · {fmtTime(m.created_at)}</small><p>{m.body}</p></div>)}{!list.length && <p className="empty">첫 메시지를 남겨보세요.</p>}<div ref={end} /></div>
     <form className="say" onSubmit={async (e) => { e.preventDefault(); const x = text.trim(); if (x && await a.run(() => send(t.id, ch, x))) { put(""); await reload(); } }}><textarea rows={2} maxLength={4000} aria-label="메시지" placeholder={`${CHANNEL[ch].name} 메시지`} value={text} onChange={(e) => put(e.target.value)} /><button className="main" disabled={!text.trim()}>보내기</button></form>
   </>;
@@ -114,8 +104,10 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
     const shop = x.shop && storeIn(x.shop, myStores); pickForm(x.id); setAsk({ ...ask, ...x.v }); if (shop && !edit) setF((y) => ({ ...y, place: shop.id })); setPaste(null);
     void a.quick(async () => {}, `‘${formOf(x.id).name}’ 칸을 채웠어요. 확인해 주세요.`);
   };
+  const [warn, setWarn] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const short = design && !edit && form.photos.some((x) => x.slot === "food") ? shortOf(pics) : ""; if (short) return setWarn(short);
     const p: Record<string, unknown> = { ...(edit && { id: t!.id }), company_id: company, store_id: isCo ? null : f.place, client: isCo ? f.client.trim() : "", kind: f.kind, title: (f.title.trim() || titleOf(fid, ask)).slice(0, 80), due: f.due || null };
     const parts = split(fid, ask);
     if (design) p.brief = parts.brief;
@@ -152,12 +144,12 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
           {fid !== "hire" && <Makes value={ask.make} onChange={(make) => setAsk({ ...ask, make })} />}
           {form.fields.map((q) => <label key={q.k} className={q.long ? "wide" : ""}>{q.name}{q.optional && " (선택)"}{q.pick ? <select value={ask[q.k] ?? ""} onChange={put(q.k)}><option value="">골라주세요</option>{q.pick.map((x) => <option key={x}>{x}</option>)}</select> : q.long ? <textarea rows={2} maxLength={3000} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} /> : <input maxLength={200} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} />}</label>)}
           {fid === "menu" && <Items list={items} onChange={setItems} />}
-          {!edit && form.photos.map((x) => <PendingPhotos key={x.slot} slot={x.slot} name={x.name + (x.optional ? " (선택)" : "")} all={pics} onChange={setPics} />)}</>}
+          {!edit && form.photos.map((x) => <PendingPhotos key={x.slot} slot={x.slot} name={x.name + (x.optional ? " (선택)" : "")} all={pics} names={fid === "menu" ? items.map((m) => m.name) : undefined} onChange={setPics} />)}</>}
         {store ? <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : <label className="wide">내부 메모 (매장·경리에게 안 보임)<textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
         {!store && manages(a) && (paid ? <p className="hint wide">지급이 끝난 비용은 바꿀 수 없어요.</p> : <><label>비용(원)<input type="number" min="1" step="1" inputMode="numeric" placeholder="없으면 비워두세요" value={f.amount} onChange={set("amount")} /></label><label>받는 곳<input maxLength={80} value={f.payee} onChange={set("payee")} /></label></>)}
         {!store && !isCo && <label className="ck wide"><input type="checkbox" checked={f.shared} onChange={(e) => setF({ ...f, shared: e.target.checked })} />매장에 공개</label>}
         <button className="main wide" disabled={busy}>{busy ? (pics.length ? "사진 올리는 중" : "저장하는 중") : edit ? "저장" : store ? "요청 보내기" : "추가하기"}</button>
-      </form></Sheet>
+      </form>{warn && <Notice title="아직 저장할 수 없어요" text={warn} acts={[["사진 더 넣기", () => setWarn("")]]} />}</Sheet>
   );
 }
 

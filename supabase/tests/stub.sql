@@ -10,3 +10,5 @@ create schema storage; create table storage.buckets(id text primary key,name tex
 create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text); alter table storage.objects enable row level security;
 grant usage on schema storage to authenticated; grant all on storage.objects to authenticated;
 create publication supabase_realtime;
+-- 서버에만 있는 예약 실행 기능은 흉내만 낸다
+create schema cron; create function cron.schedule(text,text,text) returns bigint language sql as $$ select 1::bigint $$;

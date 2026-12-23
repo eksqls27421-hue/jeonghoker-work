@@ -1,17 +1,9 @@
 import { useEffect, useState } from "react";
-import { loadTrials, loadVisitDays, loadVisits, say, type DayVisit, type Trial, type Visit } from "../api";
+import { loadTrials, loadVisits, say, type Trial, type Visit } from "../api";
 import { dayKey, fmtDay, fmtTime, hm, inCo, useApp } from "../lib";
 import { Fold, Sheet } from "../ui";
 
 export const TRIAL = { trial: "체험단", wanghong: "왕홍", mukstar: "먹스타" };
-/** 기간 안의 먹스타·체험단 방문. 못 읽으면 빈 목록 */
-export function useVisits(from: string, to: string) {
-  const a = useApp(), [l, set] = useState<DayVisit[]>([]);
-  useEffect(() => { let on = true; loadVisitDays(from, to).then((x) => on && set(x), () => on && set([])); return () => { on = false; }; }, [from, to, a.tick.rooms]);
-  return l.filter((v) => inCo(a, v.list.company_id));
-}
-export const VisitRows = ({ l }: { l: DayVisit[] }) => <>{l.map((v) => <a key={v.list_id + v.key} className="row still" href="#/calendar/trials"><span className={`dot ${v.state === "done" ? "s3" : v.state === "noshow" ? "s0" : "s1"}`} aria-hidden="true" /><span className="rowt"><b>{v.name}</b><small>{hm(v.visit_at!)} · {v.list.name} {TRIAL[v.list.kind]}{v.people && ` · ${v.people}`}{v.state === "noshow" && " · 노쇼"}</small></span></a>)}</>;
-
 /** 매장마다 한 줄 요약, 누르면 예약 전체 */
 export function Trials() {
   const a = useApp(), [all, setAll] = useState<Trial[]>(), [err, setErr] = useState(""), [open, setOpen] = useState<Trial | null>(null), [only, setOnly] = useState<"" | Trial["kind"]>("");

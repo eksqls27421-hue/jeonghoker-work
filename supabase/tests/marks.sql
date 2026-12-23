@@ -1,0 +1,21 @@
+-- 확인·이모티콘·중요 표시 권한 검사 (sheets.sql 다음에 같은 연결에서 실행)
+reset role;
+create function pg_temp.ppl(k text,r text) returns text language sql as $$ select coalesce(string_agg(m.name||case when p.seen_at is null then '-' else '+' end||p.emoji,',' order by m.name),'') from public.item_people(k,r) p join public.members m on m.id=p.member_id where m.name in ('대표','마1','디','점장','직원','알바','타점주','경') $$;
+create function pg_temp.tk() returns text language sql security definer as $$ select id::text from public.tasks where title='표시시험' $$;
+create function pg_temp.vk() returns text language sql security definer as $$ select pg_temp.sid('대목')||':'||pg_temp.d(0) $$;
+create function pg_temp.nt(k text,r text) returns text language sql as $$ select seen||'/'||array_to_string(emojis,'')||'/'||fresh||'/'||star from public.item_notes() where kind=k and ref=r $$;
+select pg_temp.be('점장'); select public.save_task(jsonb_build_object('store_id',pg_temp.sid('대목'),'kind','design','title','표시시험','shared',true,'brief','{"size":"A4"}'::jsonb));
+select pg_temp.be('대표'); select pg_temp.is('새 요청은 새 글',pg_temp.nt('task',pg_temp.tk()),'0//true/false'); select public.mark_item('task',pg_temp.tk()); select public.cheer_item('task',pg_temp.tk(),'👍'); select public.star_item('task',pg_temp.tk(),true);
+select pg_temp.is('본 뒤',pg_temp.nt('task',pg_temp.tk()),'1/👍/false/true'); update public.tasks set priority=2 where id=pg_temp.tk()::bigint;
+select pg_temp.is('볼 수 있는 사람만 나오고 본 사람이 구분됨',pg_temp.ppl('task',pg_temp.tk())~'^대표\+👍,.*점장\+',true); select pg_temp.is('다른 매장은 명단에 없음',pg_temp.ppl('task',pg_temp.tk())~'타점주',false);
+select pg_temp.is('확인 뒤에도 내 로그인 그대로',auth.uid(),pg_temp.uid('대표'));
+select pg_temp.be('타점주'); select pg_temp.is('다른 매장 명단 안 보임',pg_temp.ppl('task',pg_temp.tk()),''); select pg_temp.is('다른 매장 표시 안 보임',(select count(*) from public.item_marks where ref=pg_temp.tk()),0::bigint);
+select pg_temp.no('다른 매장 공감 불가','select public.cheer_item(''task'',pg_temp.tk(),''👍'')'); select pg_temp.no('다른 매장 중요 불가','select public.star_item(''voc'',pg_temp.vk(),true)');
+select pg_temp.be('점장'); select public.star_item('task',pg_temp.tk(),false); select pg_temp.is('글쓴이가 중요 끄기',pg_temp.nt('task',pg_temp.tk()) like '%/false',true); select pg_temp.be('대표'); select public.star_item('task',pg_temp.tk(),false); select pg_temp.is('대표가 끄면 중요도도 보통',(select priority from public.tasks where id=pg_temp.tk()::bigint)::int,0);
+select pg_temp.be('직원'); select pg_temp.no('글쓴이가 아니면 중요 불가','select public.star_item(''task'',pg_temp.tk(),true)'); select pg_temp.no('없는 이모티콘 불가','select public.cheer_item(''task'',pg_temp.tk(),''x'')');
+select public.mark_item('voc',pg_temp.vk()); select public.cheer_item('voc',pg_temp.vk(),'❤️'); select public.save_voc(null,pg_temp.sid('대목'),pg_temp.d(0),'reply','확인했어요'); select pg_temp.no('직원은 의견 불가','select public.save_voc(null,pg_temp.sid(''대목''),pg_temp.d(0),''voice'',''x'')');
+select pg_temp.be('대표'); select public.star_item('voc',pg_temp.vk(),true); select pg_temp.is('리뷰 요약',pg_temp.nt('voc',pg_temp.vk()) like '1/❤️/%/true',true); select pg_temp.is('리뷰 명단에 직원 확인',pg_temp.ppl('voc',pg_temp.vk())~'직원\+❤️',true); select pg_temp.is('알바는 리뷰 명단에 없음',pg_temp.ppl('voc',pg_temp.vk())~'알바',false);
+select pg_temp.no('직접 쓰기 불가','insert into public.item_marks(kind,ref,member_id) values(''voc'',pg_temp.vk(),auth.uid())'); select pg_temp.is('이상한 번호는 빈 답',pg_temp.ppl('task','x;'),'');
+select pg_temp.be('점장'); insert into public.reports(store_id,day,part,sales) values(pg_temp.sid('대목'),pg_temp.d(9),'hall',1000);
+select pg_temp.be('마1'); select public.mark_item('report',(select id::text from public.reports where day=pg_temp.d(9) and part='hall' limit 1)); select pg_temp.is('보고를 열면 확인',(select count(*) from public.report_checks c join public.reports r on r.id=c.report_id where r.day=pg_temp.d(9) and c.member_id=auth.uid()),1::bigint);
+reset role; set role anon; select pg_temp.no('로그인 없이 불가','select * from public.item_notes()'); reset role;

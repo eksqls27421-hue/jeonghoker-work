@@ -140,30 +140,3 @@ export function readTrend(text: string, stores: Store[]) {
   }
   return { day: dayIn(text), sales, wx, wy };
 }
-
-// ── 카톡으로 보내기 ───────────────────────────────────
-/** 휴대폰은 공유 창(카톡 방 고르기), 컴퓨터는 복사. 돌려주는 말은 화면에 띄울 안내 */
-export async function sendOut(text: string, img?: Blob, name = "보고서.png"): Promise<string> {
-  const phone = matchMedia("(pointer:coarse)").matches, file = img && new File([img], name, { type: "image/png" }), data: ShareData = file ? { files: [file] } : { text };
-  if (phone && navigator.share && (!file || navigator.canShare?.(data))) { try { await navigator.share(data); return ""; } catch (e) { if ((e as Error).name === "AbortError") return ""; } }
-  try { if (img) await navigator.clipboard.write([new ClipboardItem({ "image/png": img })]); else await navigator.clipboard.writeText(text); return `${img ? "사진을" : "글을"} 복사했어요. 카톡 방에 붙여넣으세요.`; }
-  catch { if (!img) throw new Error("복사하지 못했어요. 글을 길게 눌러 직접 복사해 주세요."); const u = URL.createObjectURL(img), l = document.createElement("a"); l.href = u; l.download = name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1e4); return "사진을 내려받았어요. 카톡 방에 올려주세요."; }
-}
-export type Card = { title: string; sub: string; tiles: [string, string, string?][]; bars?: [string, number][]; parts: { title: string; rows: [string, string?, ("up" | "down")?][] }[] };
-/** 보고서 사진. 휴대폰에서 읽기 좋은 세로 한 장 */
-export function draw(c: Card): Promise<Blob> {
-  const W = 1080, P = 56, cv = document.createElement("canvas"), g = cv.getContext("2d")!, F = "Pretendard,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif", ink = "#23264a", mute = "#62668c", main = "#5563f0";
-  const font = (n: number, w = 400) => { g.font = `${w} ${n}px ${F}`; };
-  const wrap = (s: string, w: number) => { const out: string[] = []; let l = ""; for (const ch of s) { if (ch === "\n" || g.measureText(l + ch).width > w) { out.push(l); l = ch === "\n" ? "" : ch; } else l += ch; } out.push(l); return out; };
-  const paint = (real: boolean) => {
-    let y = P; const put = (s: string, x: number, yy: number, color: string, right = false) => { if (real) { g.fillStyle = color; g.textAlign = right ? "right" : "left"; g.fillText(s, x, yy); } }, box = (x: number, yy: number, w: number, h: number, color: string, r = 22) => { if (real) { g.fillStyle = color; g.beginPath(); g.roundRect(x, yy, w, h, r); g.fill(); } };
-    g.textBaseline = "top"; font(50, 800); put(c.title, P, y, ink); y += 66; font(30); put(c.sub, P, y, mute); y += 62;
-    const n = c.tiles.length, tw = (W - P * 2 - 20 * (n - 1)) / n, col = ["#e4ddff", "#d5eaff", "#ffe1cc", "#d2f3e3"];
-    c.tiles.forEach(([k, v, s], i) => { const x = P + i * (tw + 20); box(x, y, tw, 168, col[i % 4]); font(26, 650); put(k, x + 24, y + 22, ink); let z = 46; font(z, 800); while (g.measureText(v).width > tw - 40 && z > 24) font(--z, 800); put(v, x + 24, y + 58, ink); font(24); put(s ?? "", x + 24, y + 122, mute); }); if (n) y += 196;
-    if (c.bars?.length) { const m = Math.max(...c.bars.map((b) => b[1]), 1), bw = (W - P * 2 - 56) / c.bars.length; box(P, y, W - P * 2, 300, "#fff"); c.bars.forEach(([k, v], i) => { const h = 170 * v / m, x = P + 28 + i * bw, mid = x + bw / 2, bb = Math.min(60, bw - 12); box(mid - bb / 2, y + 236 - h, bb, Math.max(h, 2), v === m ? main : "#c7ccfa", 8); font(24, 700); if (real) { g.textAlign = "center"; g.fillStyle = ink; if (v) g.fillText(String(v), mid, y + 206 - h); font(24); g.fillStyle = mute; g.fillText(k, mid, y + 250); } }); y += 328; }
-    for (const p of c.parts) { const top = y, inner = (r: boolean) => { y = top + 26; font(30, 800); if (r) put(p.title, P + 28, y, ink); y += 52; for (const [a, b, tone] of p.rows) { font(28, 700); const w = b ? g.measureText(b).width + 24 : 0; if (r && b) put(b, W - P - 28, y, tone === "down" ? "#d02a56" : tone === "up" ? "#0c7a52" : ink, true); font(28); for (const l of wrap(a, W - P * 2 - 56 - w)) { if (r) put(l, P + 28, y, ink); y += 42; } y += 6; } y += 18; }; inner(false); box(P, top, W - P * 2, y - top, "#fff"); if (real) inner(true); y += 24; }
-    return y + P - 24;
-  };
-  cv.width = W; cv.height = 10; const h = Math.min(paint(false), 16000); cv.height = h; g.fillStyle = "#f3f4ff"; g.fillRect(0, 0, W, h); paint(true);
-  return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("사진을 만들지 못했어요."))), "image/png"));
-}
