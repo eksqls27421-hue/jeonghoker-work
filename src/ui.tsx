@@ -84,3 +84,10 @@ export function Long({ text, max = 260 }: { text: string; max?: number }) {
   const [open, set] = useState(false), long = text.length > max + 60;
   return <p className="pre">{links(long && !open ? text.slice(0, max) + "… " : text)}{long && <button className="link" onClick={() => set(!open)}>{open ? "접기" : "전체 보기"}</button>}</p>;
 }
+
+/** 비밀번호 칸. ‘보기’를 누르면 적은 글자가 보인다 */
+export function Password({ label, value, set, fresh }: { label: string; value: string; set: (v: string) => void; fresh?: boolean }) {
+  const [show, setShow] = useState(false);
+  return <div className="pw"><label>{label}<input required {...(fresh && { minLength: 8 })} maxLength={72} type={show ? "text" : "password"} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete={fresh ? "new-password" : "current-password"} value={value} onChange={(e) => set(e.target.value)} /></label>
+    <button type="button" aria-label={show ? "비밀번호 숨기기" : "비밀번호 보기"} onClick={() => setShow(!show)}>{show ? "숨기기" : "보기"}</button></div>;
+}

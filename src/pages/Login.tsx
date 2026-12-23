@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { db, ID_DOMAIN, join, mySignup, say, signOut, signUp, signupOptions, type SignupOptions } from "../api";
+import { Password } from "../ui";
 import { Install } from "./Install";
 
 const Frame = ({ title, children }: { title: string; children: React.ReactNode }) => <div className="login"><div><img src="./icon.svg" alt="" width="64" height="64" /><h1>{title}</h1>{children}</div></div>;
@@ -9,7 +10,7 @@ const signIn = async (email: string, password: string) => {
 };
 const Email = ({ value, set }: { value: string; set: (v: string) => void }) => <label>이메일<input required type="email" maxLength={200} autoCapitalize="none" autoComplete="username" placeholder="name@example.com" value={value} onChange={(e) => set(e.target.value)} /></label>;
 const Phone = ({ value, set }: { value: string; set: (v: string) => void }) => <label>휴대폰 번호<input required type="tel" autoComplete="tel" pattern="[0-9 \-]{9,14}" title="숫자로 적어주세요" placeholder="010-0000-0000" value={value} onChange={(e) => set(e.target.value)} /></label>;
-const NewPw = ({ value, set }: { value: string; set: (v: string) => void }) => <label>비밀번호 (8자 이상)<input required minLength={8} maxLength={72} type="password" autoComplete="new-password" value={value} onChange={(e) => set(e.target.value)} /></label>;
+const NewPw = ({ value, set }: { value: string; set: (v: string) => void }) => <Password label="비밀번호 (8자 이상)" value={value} set={set} fresh />;
 
 /** 이메일로 바꾸기 전에 만든 아이디(@ 없음)도 그대로 로그인된다 */
 const loginEmail = (id: string) => { const v = id.trim().toLowerCase(); return v.includes("@") ? v : v + ID_DOMAIN; };
@@ -17,7 +18,7 @@ const loginEmail = (id: string) => { const v = id.trim().toLowerCase(); return v
 export function Login() {
   const [id, setId] = useState(""), [pw, setPw] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const go = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setErr(""); try { await signIn(loginEmail(id), pw); } catch (x) { setErr(say(x)); } setBusy(false); };
-  return <Frame title="정호커 업무 어플"><form onSubmit={go}><label>이메일<input required inputMode="email" autoCapitalize="none" autoComplete="username" value={id} onChange={(e) => setId(e.target.value)} /></label><label>비밀번호<input required type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>{err && <p className="late" role="alert">{err}</p>}<button className="main" disabled={busy}>{busy ? "확인하는 중" : "로그인"}</button></form>
+  return <Frame title="정호커 업무 어플"><form onSubmit={go}><label>이메일<input required inputMode="email" autoCapitalize="none" autoComplete="username" value={id} onChange={(e) => setId(e.target.value)} /></label><Password label="비밀번호" value={pw} set={setPw} />{err && <p className="late" role="alert">{err}</p>}<button className="main" disabled={busy}>{busy ? "확인하는 중" : "로그인"}</button></form>
     <a className="btn" href="#/signup">회원가입</a><Install /><p className="hint">비밀번호를 잊었다면 점장님이나 본사 관리자에게 재설정 링크를 받으면 돼요. 예전에 아이디로 가입했다면 이메일 칸에 아이디를 적어도 돼요.</p></Frame>;
 }
 

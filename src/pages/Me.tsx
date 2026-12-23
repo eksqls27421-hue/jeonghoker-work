@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { changeEmail, loadCards, say, saveMyInfo, type Card } from "../api";
 import { telText, useApp } from "../lib";
-import { Page } from "../ui";
+import { Page, Password } from "../ui";
 import { Install } from "./Install";
 
 export function Me() {
@@ -21,5 +21,5 @@ function Info({ c, done }: { c: Card; done: () => Promise<void> }) {
 function Mail({ c, done }: { c: Card; done: () => Promise<void> }) {
   const a = useApp(), [email, setEmail] = useState(c.email), [pw, setPw] = useState("");
   return <section className="panel"><h2>로그인 이메일</h2><p className="hint">{c.email ? "바꾸면 다음부터 새 이메일로 로그인해요." : "지금은 아이디로 로그인하고 있어요. 이메일을 적으면 다음부터 이메일로 로그인해요. 계정과 자료는 그대로예요."}</p><form className="form" onSubmit={async (e) => { e.preventDefault(); if (await a.quick(() => changeEmail(email, pw), "로그인 이메일을 바꿨어요.")) await done(); }}>
-    <label>이메일<input required type="email" autoCapitalize="none" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label><label>지금 비밀번호<input required type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label><button className="main wide" disabled={email.trim().toLowerCase() === c.email}>이메일 바꾸기</button></form></section>;
+    <label>이메일<input required type="email" autoCapitalize="none" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label><Password label="지금 비밀번호" value={pw} set={setPw} /><button className="main wide" disabled={email.trim().toLowerCase() === c.email}>이메일 바꾸기</button></form></section>;
 }

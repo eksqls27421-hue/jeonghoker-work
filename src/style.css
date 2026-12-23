@@ -116,3 +116,4 @@ dialog.shoot{width:100vw;height:100dvh;margin:0;background:#101222;color:#fff;ov
 .seenrow{display:flex;justify-content:space-between;gap:12px;padding:6px 0}
 .items{display:grid;gap:10px;justify-items:start}.item{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;width:100%}.item input{min-width:0}.item input:nth-child(3){grid-column:1/3;grid-row:2}.item button{grid-row:1/3;grid-column:3}
 .menutext{display:grid;gap:12px;justify-items:start;padding:12px 0;border-bottom:1px solid var(--line)}.menutext .form{width:100%}.lang{gap:8px;grid-template-columns:minmax(0,1fr)}.lang legend{font-weight:600;font-size:15px}
+.pw{position:relative}.pw input{width:100%;padding-right:78px}.pw button{position:absolute;right:4px;bottom:4px;min-height:36px;padding:0 12px;border:0;background:none;color:var(--main);font-size:14px;font-weight:600}
