@@ -107,9 +107,11 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
   const [fid, setFid] = useState(formOf(d?.brief?.form.type).id), [ask, setAsk] = useState<Answers>(answersOf(d?.brief)), [paste, setPaste] = useState<string | null>(null), form = formOf(fid), design = f.kind === "design", [pics, setPics] = useState<Pending[]>([]), [items, setItems] = useState<Row[]>((d?.brief?.items ?? []).map((m) => ({ ...m, price: m.price === null ? "" : m.price.toLocaleString("ko-KR") }))), [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }), isCo = f.place.startsWith("co:"), company = isCo ? f.place.slice(3) : a.stores.find((s) => s.id === f.place)?.company_id, paid = t?.cost_status === 2;
   const put = (k: string) => (e: { target: { value: string } }) => setAsk({ ...ask, [k]: e.target.value });
+  // 메뉴 변경은 매장이 설명을 확인해야 하므로 처음부터 매장에 공개로 둔다
+  const pickForm = (id: typeof fid) => { setFid(id); if (!edit) setF((x) => ({ ...x, shared: id === "menu" })); };
   const fill = () => {
     const x = readForm(paste ?? ""); if (!x) return void a.quick(async () => { throw new Error("양식 항목을 찾지 못했어요. ‘구분:’처럼 항목 이름이 있는 글을 붙여넣어 주세요."); });
-    const shop = x.shop && storeIn(x.shop, myStores); setFid(x.id); setAsk({ ...ask, ...x.v }); if (shop && !edit) setF({ ...f, place: shop.id }); setPaste(null);
+    const shop = x.shop && storeIn(x.shop, myStores); pickForm(x.id); setAsk({ ...ask, ...x.v }); if (shop && !edit) setF((y) => ({ ...y, place: shop.id })); setPaste(null);
     void a.quick(async () => {}, `‘${formOf(x.id).name}’ 칸을 채웠어요. 확인해 주세요.`);
   };
   const submit = async (e: FormEvent) => {
@@ -145,7 +147,7 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
           <label>중요도<select value={f.priority} onChange={set("priority")}>{PRIORITY.map((x, i) => <option key={x} value={i}>{x}</option>)}</select></label>
           {["influencer", "trial", "content"].includes(f.kind) && <label>촬영·방문 일시<input type="datetime-local" value={f.visit} onChange={set("visit")} /></label>}</>}
         {design && <>
-          <div className="wide chips" role="group" aria-label="양식">{FORMS.map((x) => <button type="button" key={x.id} aria-pressed={x.id === fid} onClick={() => setFid(x.id)}>{x.name}</button>)}<button type="button" aria-expanded={paste !== null} onClick={() => setPaste(paste === null ? "" : null)}>＋ 받은 양식 붙여넣기</button></div>
+          <div className="wide chips" role="group" aria-label="양식">{FORMS.map((x) => <button type="button" key={x.id} aria-pressed={x.id === fid} onClick={() => pickForm(x.id)}>{x.name}</button>)}<button type="button" aria-expanded={paste !== null} onClick={() => setPaste(paste === null ? "" : null)}>＋ 받은 양식 붙여넣기</button></div>
           {paste !== null && <div className="wide pastebox"><textarea rows={6} aria-label="받은 양식" placeholder="카톡으로 받은 양식 글을 그대로 붙여넣으세요" value={paste} onChange={(e) => setPaste(e.target.value)} /><button type="button" className="main" disabled={!paste.trim()} onClick={fill}>칸에 채우기</button></div>}
           {form.fields.map((q) => <label key={q.k} className={q.long ? "wide" : ""}>{q.name}{q.optional && " (선택)"}{q.pick ? <select value={ask[q.k] ?? ""} onChange={put(q.k)}><option value="">골라주세요</option>{q.pick.map((x) => <option key={x}>{x}</option>)}</select> : q.long ? <textarea rows={2} maxLength={3000} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} /> : <input maxLength={200} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} />}</label>)}
           {fid === "menu" && <Items list={items} onChange={setItems} />}
