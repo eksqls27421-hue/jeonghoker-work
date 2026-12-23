@@ -14,7 +14,7 @@ export function MonthGrid({ day, onPick, label, cell }: { day: string; onPick: (
   const days = monthDays(day), weeks = days.length / 7, box = useRef<HTMLDivElement>(null), [fit, setFit] = useState({ h: 0, w: 0 }), now = today();
   useLayoutEffect(() => {
     const el = box.current!, main = el.closest("main"); if (!main) return;
-    const measure = () => { const top = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop, room = main.clientHeight - top - 8; setFit({ h: Math.round(Math.max(weeks * 37 + 22, Math.min(room, weeks * 128 + 22))), w: el.clientWidth / 7 }); };
+    const measure = () => { const top = el.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop, room = main.clientHeight - top - 8; setFit({ h: Math.round(Math.max(weeks * 33 + 22, Math.min(room, weeks * 128 + 22))), w: el.clientWidth / 7 }); };
     measure(); const o = new ResizeObserver(measure); o.observe(main); for (const x of main.children) o.observe(x); return () => o.disconnect();
   }, [weeks]);
   const row = (fit.h - 22) / weeks, slim = fit.w < 84, lines = Math.max(0, Math.floor((row - 30) / 20));

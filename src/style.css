@@ -154,3 +154,5 @@ dialog.notice{margin:auto;inset:0;width:min(360px,calc(100vw - 40px));height:fit
 .tiles.pairs small{white-space:normal}.btns+.shootbox{margin-top:14px}
 .btns.tools .chips{margin:0}
 fieldset.block{display:block}
+/* 작은 휴대폰에서도 여섯 줄인 달이 한 화면에 들어가게 달력 화면의 머리를 줄인다 */
+@media(max-width:860px) and (max-height:760px){main:has(.month.fit){padding-top:14px}main:has(.month.fit) .head{margin-bottom:12px}main:has(.month.fit) .head:has(.gear)>.gear~button{flex:0 0 auto}main:has(.month.fit) .cobar{margin-bottom:10px}}
