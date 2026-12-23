@@ -4,6 +4,7 @@ import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, isLate, K
 import { Fold, Long, Picture, Sheet, Tag, useDrop } from "../ui";
 import { answersOf, formOf, FORMS, itemText, readForm, split, textOf, titleOf, type Answers } from "../forms";
 import { sendOut, storeIn } from "../boards";
+import { MenuText } from "./MenuText";
 import { PayAction } from "./More";
 import { PendingPhotos, putPending, TaskPhotos, type Pending } from "./Photos";
 
@@ -27,7 +28,7 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
           {judge && <>{t.store_id && <label className="ck"><input type="checkbox" checked={t.shared} onChange={(e) => a.run(() => patchTask(t.id, { shared: e.target.checked }), t.shared ? "매장에 숨겼어요." : "이제 매장에도 보여요.")} />매장에 공개</label>}
             <div className="btns"><button onClick={() => onEdit(d)}>내용 수정</button>{r.see_all && <Remove t={t} onDone={onClose} />}</div></>}
         </Fold>
-        {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <SeenBy key={`${fresh}`} t={t} />}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
+        {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <><MenuText key={JSON.stringify(d.brief.items)} t={t} saved={d.brief.items} reload={load} /><SeenBy key={`${fresh}`} t={t} /></>}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
         {t.amount !== null && <Fold title="비용" sum={`${won(t.amount)} · ${COST[t.cost_status!]}`}><dl><dt>받는 곳</dt><dd>{t.payee || "미정"}</dd></dl><div className="btns"><PayAction t={t} /></div></Fold>}
         {chans.length > 0 && <Talk t={t} d={d} chans={chans} reload={load} open={t.unread > 0 || store} />}
       </>}
@@ -86,11 +87,11 @@ function TalkBody({ t, d, chans, reload }: { t: Task; d: Detail; chans: Channel[
 }
 
 type Row = Omit<MenuItem, "price"> & { price: string };
-/** 메뉴판이나 주문기에 옮기기 쉽게 이름, 가격, 설명을 따로 적는 칸 (선택) */
+/** 메뉴판이나 주문기에 옮기기 쉽게 이름, 가격, 재료를 따로 적는 칸 (선택) */
 function Items({ list, onChange }: { list: Row[]; onChange: (l: Row[]) => void }) {
-  const put = (i: number, k: keyof Row) => (e: { target: { value: string } }) => onChange(list.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)));
-  return <div className="wide items">{list.map((m, i) => <div key={i} className="item"><input aria-label={`메뉴 이름 ${i + 1}`} placeholder="메뉴 이름" maxLength={60} value={m.name} onChange={put(i, "name")} /><input aria-label={`가격 ${i + 1}`} placeholder="가격" inputMode="numeric" maxLength={12} value={m.price} onChange={put(i, "price")} /><input aria-label={`설명 ${i + 1}`} placeholder="메뉴 설명" maxLength={200} value={m.desc} onChange={put(i, "desc")} /><button type="button" aria-label={`메뉴 ${i + 1} 빼기`} onClick={() => onChange(list.filter((_, j) => j !== i))}>빼기</button></div>)}
-    {list.length < 40 && <button type="button" onClick={() => onChange([...list, { name: "", price: "", desc: "" }])}>{list.length ? "메뉴 더하기" : "메뉴별로 나눠 적기 (선택)"}</button>}</div>;
+  const put = (i: number, k: "name" | "price" | "ing") => (e: { target: { value: string } }) => onChange(list.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)));
+  return <div className="wide items">{list.map((m, i) => <div key={i} className="item"><input aria-label={`메뉴 이름 ${i + 1}`} placeholder="메뉴 이름" maxLength={60} value={m.name} onChange={put(i, "name")} /><input aria-label={`가격 ${i + 1}`} placeholder="가격" inputMode="numeric" maxLength={12} value={m.price} onChange={put(i, "price")} /><input aria-label={`재료 ${i + 1}`} placeholder="들어가는 재료 (설명 만들 때 써요)" maxLength={400} value={m.ing} onChange={put(i, "ing")} /><button type="button" aria-label={`메뉴 ${i + 1} 빼기`} onClick={() => onChange(list.filter((_, j) => j !== i))}>빼기</button></div>)}
+    {list.length < 40 && <button type="button" onClick={() => onChange([...list, { name: "", price: "", ing: "", desc: "" }])}>{list.length ? "메뉴 더하기" : "메뉴별로 나눠 적기 (선택)"}</button>}</div>;
 }
 
 export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onClose: () => void }) {
@@ -126,7 +127,7 @@ export function TaskForm({ t, d, onClose }: { t?: Partial<Task>; d?: Detail; onC
     const done = await a.run(async () => {
       id = await saveTask(p);
       if (!design) return;
-      await saveForm(id, parts.form, fid === "menu" ? items.filter((m) => m.name.trim()).map((m) => ({ name: m.name.trim(), price: m.price.replace(/\D/g, "") ? Number(m.price.replace(/\D/g, "")) : null, desc: m.desc.trim() })) : []).catch(() => { miss = "저장했지만 양식 일부가 빠졌어요. ‘내용 수정’에서 다시 적어주세요."; });
+      await saveForm(id, parts.form, fid === "menu" ? items.filter((m) => m.name.trim()).map((m) => ({ ...m, name: m.name.trim(), price: m.price.replace(/\D/g, "") ? Number(m.price.replace(/\D/g, "")) : null, ing: m.ing.trim() })) : []).catch(() => { miss = "저장했지만 양식 일부가 빠졌어요. ‘내용 수정’에서 다시 적어주세요."; });
       miss = (await putPending(id, a.me.id, pics.filter((x) => form.photos.some((y) => y.slot === x.slot)))) || miss;
     }, edit ? "저장했어요." : store ? "본사에 요청을 보냈어요." : "업무를 추가했어요.");
     setBusy(false);

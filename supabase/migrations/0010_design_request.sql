@@ -71,3 +71,43 @@ revoke execute on function private.is_change, private.queue_change, private.take
 revoke execute on function public.take_push(uuid), public.change_seen, public.unseen_changes from public, anon, authenticated;
 grant execute on function public.take_push(uuid) to service_role; grant execute on function public.change_seen, public.unseen_changes to authenticated;
 alter publication supabase_realtime add table public.design_briefs;
+
+-- ── 메뉴 설명: 매장이 재료를 적고, 4개 언어 설명을 매장이 확인한다 ──
+-- 확인한 순간의 내용을 함께 남겨, 그 뒤에 바뀌면 다시 확인해야 한다
+create table private.menu_checks(task_id bigint primary key references public.tasks on delete cascade, member_id uuid not null references public.members, checked_at timestamptz not null default now(), items jsonb not null);
+create table private.ai_uses(id bigint generated always as identity primary key, member_id uuid references public.members on delete set null, task_id bigint, created_at timestamptz not null default now());
+create index on private.ai_uses(created_at);
+alter table private.menu_checks enable row level security; alter table private.ai_uses enable row level security;
+-- 매장 사람(알바·직원 빼고)과 요청을 쓸 수 있는 사람
+create function private.of_store(p bigint) returns boolean language sql stable security definer set search_path='' as
+$$ select exists(select 1 from private.me() m, public.tasks t join public.member_stores s on s.store_id=t.store_id where t.id=p and s.member_id=m.id and (m.r).side='store' and (m.r).can_art) $$;
+create function private.edits_menu(p bigint) returns boolean language sql stable security definer set search_path='' as $$
+select private.is_change(p) and private.has('can_art') and private.sees(p) and exists(select 1 from public.tasks t where t.id=p and t.status<3) and (private.writes_brief(p) or private.of_store(p)) $$;
+create function public.save_menu(p_task bigint,p_items jsonb) returns void language plpgsql security definer set search_path='' as $$
+begin
+  if not private.edits_menu(p_task) then raise exception '메뉴 설명을 고칠 권한이 없어요' using errcode='42501'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items)>40 then raise exception '메뉴는 40개까지 적을 수 있어요'; end if;
+  update public.design_briefs set form=form||jsonb_build_object('items',p_items) where task_id=p_task;
+end $$;
+create function public.menu_check(p_task bigint) returns table(member_id uuid,checked_at timestamptz,may boolean,fix boolean) language sql stable security definer set search_path='' as $$
+select c.member_id,c.checked_at,private.of_store(p_task),private.edits_menu(p_task) from (select 1) x left join private.menu_checks c on c.task_id=p_task and c.items=(select b.form->'items' from public.design_briefs b where b.task_id=p_task)
+where private.has('can_art') and private.sees(p_task) $$;
+create function public.check_menu(p_task bigint,p_items jsonb) returns void language plpgsql security definer set search_path='' as $$
+declare v jsonb;
+begin
+  if not private.of_store(p_task) or not private.edits_menu(p_task) then raise exception '메뉴 설명은 그 매장에서 확인해요' using errcode='42501'; end if;
+  select form->'items' into v from public.design_briefs where task_id=p_task;
+  if v is null or v is distinct from p_items then raise exception '그사이 내용이 바뀌었어요. 다시 보고 확인해 주세요'; end if;
+  insert into private.menu_checks values(p_task,auth.uid(),now(),v) on conflict(task_id) do update set member_id=excluded.member_id,checked_at=excluded.checked_at,items=excluded.items;
+end $$;
+-- AI를 부르기 전에 권한과 하루 한도(전체 100번, 한 사람 30번)를 확인하고 한 번으로 센다
+create function public.use_ai(p_task bigint) returns void language plpgsql security definer set search_path='' as $$
+begin
+  if not private.edits_menu(p_task) then raise exception '메뉴 설명을 만들 권한이 없어요' using errcode='42501'; end if;
+  perform pg_advisory_xact_lock(hashtext('ai_uses'));
+  if (select count(*) from private.ai_uses where created_at>now()-interval '1 day')>=100 or (select count(*) from private.ai_uses where member_id=auth.uid() and created_at>now()-interval '1 day')>=30 then raise exception '오늘 AI로 쓸 수 있는 횟수를 다 썼어요. 직접 적거나 내일 다시 해주세요'; end if;
+  insert into private.ai_uses(member_id,task_id) values(auth.uid(),p_task);
+end $$;
+revoke execute on function private.edits_menu, private.of_store from public, anon, authenticated;
+revoke execute on function public.save_menu, public.menu_check, public.check_menu, public.use_ai from public, anon, authenticated;
+grant execute on function public.save_menu, public.menu_check, public.check_menu, public.use_ai to authenticated;

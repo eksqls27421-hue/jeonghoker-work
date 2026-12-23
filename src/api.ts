@@ -23,7 +23,8 @@ export type Version = { id: number; no: number; path: string; uploaded_by: strin
 export type Message = { id: number; channel: Channel; author: string; body: string; created_at: string };
 export type Brief = { used_for: string; size: string; copy: string; form: Record<string, string>; items: MenuItem[] };
 /** 메뉴 변경을 메뉴별로 나눠 적은 것. 사진은 설명(caption)에 적은 메뉴 이름으로 이어진다 */
-export type MenuItem = { name: string; price: number | null; desc: string };
+export type Lang = "en" | "zh" | "ja";
+export type MenuItem = { name: string; price: number | null; /** 들어가는 재료 */ ing: string; /** 한국어 설명 */ desc: string } & Partial<Record<Lang, { name: string; desc: string }>>;
 export type Photo = { id: number; slot: "food" | "ref"; path: string; caption: string; added_by: string; created_at: string };
 export type Detail = { memo: string; brief: Brief | null; versions: Version[]; photos: Photo[]; messages: Message[] };
 export type Base = {
@@ -93,6 +94,21 @@ export async function uploadDesign(task: number, file: File) {
 export const loadChanges = async () => ok(await db.rpc("unseen_changes")) as number[];
 export type Seen = { member_id: string; seen_at: string | null };
 export const loadSeen = async (p_task: number) => ok(await db.rpc("change_seen", { p_task })) as Seen[];
+export const saveMenu = async (p_task: number, p_items: MenuItem[]) => { ok(await db.rpc("save_menu", { p_task, p_items })); };
+/** 매장이 화면에서 본 내용 그대로일 때만 확인으로 남는다 */
+export const checkMenu = async (p_task: number, p_items: MenuItem[]) => { ok(await db.rpc("check_menu", { p_task, p_items })); };
+export type MenuCheck = { member_id: string | null; checked_at: string | null; may: boolean; fix: boolean };
+export const loadCheck = async (p_task: number) => (ok(await db.rpc("menu_check", { p_task })) as MenuCheck[])[0] ?? null;
+const describeUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/describe`;
+/** AI 설명이 켜져 있는지. 준비되지 않았으면 false */
+export const aiOn = () => fetch(describeUrl, { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } }).then(async (r) => r.ok && ((await r.json()) as { on: boolean }).on, () => false);
+export async function describe(task: number, name: string, ing: string): Promise<Pick<MenuItem, "desc" | Lang>> {
+  const token = (await db.auth.getSession()).data.session?.access_token ?? "";
+  const r = await fetch(describeUrl, { method: "POST", headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify({ task, name, ing }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? "설명을 만들지 못했어요.");
+  return j;
+}
 export const saveForm = (task: number, form: Record<string, string>, items: MenuItem[]) => touch(db.from("design_briefs").update({ form: { ...form, ...(items.length && { items }) } }).eq("task_id", task).select("task_id"));
 /** 인쇄물에도 쓰므로 대화 사진보다 크게 남긴다 */
 export async function addPhoto(task: number, uid: string, file: File, slot: "food" | "ref", caption = "") {

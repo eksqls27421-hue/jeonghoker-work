@@ -30,3 +30,12 @@ insert into private.push_subs values('https://fcm.googleapis.com/x1',pg_temp.uid
 insert into private.outbox(id,kind,ref,by_member) values('00000000-0000-4000-8000-0000000000c1','change',pg_temp.ct(),pg_temp.uid('점장'));
 set role service_role; select pg_temp.is('메뉴 변경 알림은 담당 마케터와 디자인 모두',(select string_agg(x->>'endpoint',',' order by x->>'endpoint') from jsonb_array_elements(public.take_push('00000000-0000-4000-8000-0000000000c1')->'subs') x where x->>'endpoint' like '%/x_'),'https://fcm.googleapis.com/x1,https://fcm.googleapis.com/x2');
 select pg_temp.is('한 번만 꺼냄',public.take_push('00000000-0000-4000-8000-0000000000c1'),null::jsonb); reset role;
+-- 메뉴 설명은 매장이 확인
+select pg_temp.be('점장'); select public.save_menu(pg_temp.ct(),'[{"name":"예시","ing":"파"}]'); select pg_temp.is('확인 전',(select member_id from public.menu_check(pg_temp.ct())),null::uuid);
+select pg_temp.no('본 내용과 다르면 확인 불가',$$select public.check_menu(pg_temp.ct(),'[]')$$);
+select pg_temp.be('마1'); select pg_temp.no('마케터는 확인 불가',$$select public.check_menu(pg_temp.ct(),'[{"name":"예시","ing":"파"}]')$$);
+select pg_temp.be('매니저'); select public.check_menu(pg_temp.ct(),'[{"ing":"파","name":"예시"}]'); select pg_temp.is('같은 매장 매니저가 확인',(select member_id from public.menu_check(pg_temp.ct())),pg_temp.uid('매니저'));
+select pg_temp.be('마1'); select public.save_menu(pg_temp.ct(),'[{"name":"예시","ing":"파, 마늘"}]'); select pg_temp.is('내용이 바뀌면 다시 확인',(select member_id from public.menu_check(pg_temp.ct())),null::uuid);
+select pg_temp.be('디'); select pg_temp.no('디자인은 설명 고치기 불가',$$select public.save_menu(pg_temp.ct(),'[]')$$); select pg_temp.no('디자인은 AI 못 씀','select public.use_ai(pg_temp.ct())');
+select pg_temp.be('직원'); select pg_temp.no('직원은 확인 불가',$$select public.check_menu(pg_temp.ct(),'[{"name":"예시","ing":"파, 마늘"}]')$$); select pg_temp.be('타점주'); select pg_temp.no('다른 매장은 고치기 불가',$$select public.save_menu(pg_temp.ct(),'[]')$$); select pg_temp.is('다른 매장은 확인 상태 안 보임',(select count(*) from public.menu_check(pg_temp.ct())),0::bigint);
+select pg_temp.be('점장'); select public.use_ai(pg_temp.ct()) from generate_series(1,30); select pg_temp.no('한 사람 하루 30번까지','select public.use_ai(pg_temp.ct())'); reset role;

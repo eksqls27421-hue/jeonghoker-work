@@ -29,7 +29,7 @@ export function titleOf(id: string, v: Answers) {
   if (id === "menu") return [one(v.sort) || "메뉴 변경", one(v.change)].filter(Boolean).join(": ");
   return one(v.point) || one(v.goal) || (one(v.used_for) ? `${one(v.used_for)} 디자인` : "디자인 요청");
 }
-export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.desc].filter(Boolean).join(" / ");
+export const itemText = (m: MenuItem) => [m.name, m.price !== null && `${m.price.toLocaleString("ko-KR")}원`, m.ing && `재료 ${m.ing}`].filter(Boolean).join(" / ");
 export function textOf(id: string, shop: string, v: Answers, photos: Record<Slot, number>, items: MenuItem[] = []) {
   const f = formOf(id), out = [`[${f.name}]`, `매장명: ${shop}`];
   for (const x of f.fields) { const a = (v[x.k] ?? "").trim(); if (a || !x.optional) out.push(`${x.name}:${a.includes("\n") ? "\n" : " "}${a}`); }
