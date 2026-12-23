@@ -409,9 +409,9 @@ export const loadTrials = async () => ok(await db.rpc("trial_summary")) as Trial
 export const loadVisits = async (list: string) => ok(await db.from("trial_visits").select("*").eq("list_id", list).order("visit_at", { nullsFirst: false })) as Visit[];
 /** from일부터 to일 앞까지의 방문. 취소는 빼고 */
 export const loadVisitDays = async (from: string, to: string) => ok(await db.from("trial_visits").select("list_id,key,name,visit_at,people,state,list:trial_lists!inner(name,kind,company_id,store_id)").gte("visit_at", `${from}T00:00:00+09:00`).lt("visit_at", `${to}T00:00:00+09:00`).neq("state", "cancel").order("visit_at")) as unknown as DayVisit[];
-export type LinkState = { key: boolean; ready: boolean; trials: string | null; lists: number; collect: boolean; boards: string | null };
+export type LinkState = { key: boolean; ready: boolean; trials: string | null; lists: number; collect: boolean; boards: string | null; sales_sheet: boolean; sales: string | null };
 export const linkState = async () => ok(await db.rpc("sheet_status")) as LinkState;
-export const trialSetup = async (p_master: string, p_bot: string, p_muk: string) => ok(await db.rpc("trial_setup", { p_master, p_bot, p_muk })) as { need?: boolean; key: string; master: string; bot: string; muk: string };
+export const trialSetup = async (p_master: string, p_bot: string, p_muk: string, p_sales: string) => ok(await db.rpc("trial_setup", { p_master, p_bot, p_muk, p_sales })) as { need?: boolean; key: string; master: string; bot: string; muk: string; sales: string };
 export type SiteLogin = { store_id: string; site: string; ok: boolean; checked_at: string };
 export const loadLogins = async () => ok(await db.from("site_logins").select("*")) as SiteLogin[];
 export const collectSetup = async () => ok(await db.rpc("collect_setup")) as string;

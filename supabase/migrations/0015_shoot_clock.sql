@@ -166,3 +166,42 @@ do $do$ declare x text; begin
   foreach x in array array['ask_shoot','take_shoot','end_shoot','punch','shift_list','shift_fixes','save_fix','decide_fix'] loop execute format('revoke execute on function public.%I from public, anon',x); execute format('grant execute on function public.%I to authenticated',x); end loop;
 end $do$;
 alter publication supabase_realtime add table public.shoot_plans;
+
+-- ── 매출 시트: 전 지점 일매출 표를 매출추이로 가져온다. 매장 보고가 있으면 화면은 보고를 먼저 쓰고, 사람이 적은 숫자는 덮지 않는다 ──
+drop function public.trial_setup(text,text,text);
+create function public.trial_setup(p_master text default null,p_bot text default null,p_muk text default null,p_sales text default null) returns jsonb language plpgsql security definer set search_path='' as $$
+declare k text; e record;
+begin
+  if not private.is_admin() then raise exception '관리자만 연결할 수 있어요' using errcode='42501'; end if;
+  for e in select * from (values('trial_master',p_master),('trial_bot',p_bot),('trial_muk',p_muk),('sales_sheet',p_sales)) x(key,v) where coalesce(v,'')<>'' loop
+    insert into private.settings values(e.key,e.v) on conflict(key) do update set value=excluded.value;
+  end loop;
+  if (select count(*) from private.settings where key in ('trial_master','trial_bot'))<2 then return jsonb_build_object('need',true); end if;
+  k := private.new_code()||private.new_code();
+  insert into private.settings values('trial_key',private.hash(k)),('trial_owner',auth.uid()::text) on conflict(key) do update set value=excluded.value;
+  return (select jsonb_build_object('key',k,'master',coalesce(max(value) filter (where key='trial_master'),''),'bot',coalesce(max(value) filter (where key='trial_bot'),''),'muk',coalesce(max(value) filter (where key='trial_muk'),''),'sales',coalesce(max(value) filter (where key='sales_sheet'),'')) from private.settings);
+end $$;
+-- 한 건 = {store, day, sales}. 바뀐 것만 고친다. 빈칸과 휴점은 보내지 않는다
+create function public.push_sales(p_key text,p_items jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
+declare v_owner uuid; v_today date := (now() at time zone 'Asia/Seoul')::date; n int; bad text[];
+begin
+  if private.hash(coalesce(p_key,'')) is distinct from (select value from private.settings where key='trial_key') then raise exception '연결 열쇠가 맞지 않아요' using errcode='42501'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 8000 then raise exception '내용이 비었거나 너무 커요'; end if;
+  select value::uuid into v_owner from private.settings where key='trial_owner';
+  create temp table if not exists sold(store_id uuid,name text,day date,sales bigint) on commit drop; truncate pg_temp.sold;
+  -- 시트의 "샤브 합정"과 어플의 "샤브인서울 합정"을 같은 매장으로 본다
+  insert into pg_temp.sold select distinct on (x.store,x.day) s.id,x.store,x.day,x.sales from jsonb_to_recordset(p_items) x(store text,day date,sales bigint)
+    left join public.stores s on replace(replace(s.name,' ',''),'인서울','')=replace(replace(x.store,' ',''),'인서울','') order by x.store,x.day;
+  select coalesce(array_agg(distinct name) filter (where store_id is null),'{}') into bad from pg_temp.sold;
+  insert into public.boards as b(store_id,day,kind,data,updated_by) select store_id,day,'sales',jsonb_build_object('sales',sales,'auto',true),v_owner from pg_temp.sold
+    where store_id is not null and sales between 0 and 1000000000 and day between v_today-800 and v_today
+    on conflict(store_id,day,kind) do update set data=excluded.data,updated_by=excluded.updated_by,updated_at=now() where (b.data ? 'auto' or not b.data ? 'sales') and b.data->'sales' is distinct from excluded.data->'sales';
+  get diagnostics n = row_count;
+  insert into private.settings values('sales_at',now()::text) on conflict(key) do update set value=excluded.value;
+  return jsonb_build_object('saved',n,'bad',to_jsonb(bad));
+end $$;
+create or replace function public.sheet_status() returns jsonb language sql stable security definer set search_path='' as $$
+select case when private.is_admin() then jsonb_build_object('key',exists(select 1 from private.settings where key='trial_key'),'ready',(select count(*) from private.settings where key in ('trial_master','trial_bot'))=2,
+  'trials',(select max(synced_at) from public.trial_lists),'lists',(select count(*) from public.trial_lists where active),'collect',exists(select 1 from private.settings where key='collect_key'),'boards',(select value from private.settings where key='collect_at'),
+  'sales_sheet',exists(select 1 from private.settings where key='sales_sheet'),'sales',(select value from private.settings where key='sales_at')) end $$;
+revoke execute on function public.trial_setup, public.push_sales from public, anon, authenticated; grant execute on function public.trial_setup to authenticated; grant execute on function public.push_sales to anon;

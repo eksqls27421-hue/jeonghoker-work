@@ -1,10 +1,10 @@
 /**
- * 먹스타·체험단 시트 → 정호커 업무 어플
+ * 먹스타·체험단·매출 시트 → 정호커 업무 어플
  * 시트는 읽기만 하고 고치지 않아요. 예산과 비용 칸은 보내지 않아요.
  * 처음 한 번: 위쪽 함수 목록에서 start를 고르고 실행 → 권한 허용. 그 뒤로는 30분마다 저절로 돌아요.
  * 그만하려면: stop을 실행해요.
  */
-const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__", MUK = "__MUK__";
+const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__", MUK = "__MUK__", SALES = "__SALES__";
 const TZ = "Asia/Seoul";
 
 function start() {
@@ -22,6 +22,37 @@ function sync() {
 }
 
 function send() {
+  if (SALES) try { sendSales(new Date()); } catch (e) { console.warn("매출: " + e.message); }
+  sendTrials();
+}
+function call(name, body) {
+  const r = UrlFetchApp.fetch(APP + "/rest/v1/rpc/" + name, { method: "post", contentType: "application/json", headers: { apikey: APP_KEY }, payload: JSON.stringify(Object.assign({ p_key: SECRET }, body)), muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error("어플이 받지 못했어요: " + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText());
+}
+
+/** 전 지점 일매출. 하루 한 번은 모두, 나머지는 최근 3주만 보낸다 */
+function sendSales(now) {
+  const props = PropertiesService.getScriptProperties(), day = Utilities.formatDate(now, TZ, "yyyy-MM-dd"), all = props.getProperty("sales_all") !== day, from = all ? "" : Utilities.formatDate(new Date(now - 21 * 864e5), TZ, "yyyy-MM-dd");
+  const items = readSales(SpreadsheetApp.openById(SALES).getSheetByName("통합").getDataRange().getDisplayValues()).filter((x) => x.day >= from && x.day <= day);
+  if (!items.length) return;
+  const bad = call("push_sales", { p_items: items }).bad;
+  if (bad.length) console.warn("어플에 없는 매장: " + bad.join(", "));
+  if (all) props.setProperty("sales_all", day);
+}
+/** 첫 칸이 날짜, 나머지 칸이 매장. 빈칸, 휴점, 0원은 건너뛴다 */
+function readSales(v) {
+  const head = v.findIndex((r) => squash(r[0]) === "날짜"), out = [], two = (x) => String(x).padStart(2, "0");
+  if (head < 0) throw new Error("날짜 줄을 찾지 못했어요");
+  for (const r of v.slice(head + 1)) {
+    const d = String(r[0]).match(/^\s*(?:20)?(\d{2})\s*[.\-\/]\s*(\d{1,2})\s*[.\-\/]\s*(\d{1,2})/);
+    if (!d || +d[2] < 1 || +d[2] > 12 || +d[3] < 1 || +d[3] > new Date(Date.UTC(2000 + +d[1], +d[2], 0)).getUTCDate()) continue;
+    v[head].forEach((store, i) => { const n = squash(r[i]).replace(/[₩￦\\,원]/g, ""); if (i && squash(store) && +n > 0) out.push({ store: store.trim(), day: "20" + d[1] + "-" + two(d[2]) + "-" + two(d[3]), sales: +n }); });
+  }
+  return out;
+}
+
+function sendTrials() {
   const props = PropertiesService.getScriptProperties(), ended = [], lists = readMaster();
   if (!lists.length) throw new Error("진행 체크 탭에서 매장 시트를 찾지 못했어요. 표 모양이 바뀌었는지 확인해 주세요.");
   for (const l of lists) {
@@ -36,9 +67,7 @@ function send() {
   }
   if (MUK) try { lists.push(...readMukstar(new Date())); } catch (e) { console.warn("먹스타: " + e.message); }
   const body = lists.map(({ id, name, kind, active, goal, offer, url, rows }) => ({ id, name, kind, active, goal, offer, url, rows }));
-  const r = UrlFetchApp.fetch(APP + "/rest/v1/rpc/push_trials", { method: "post", contentType: "application/json", headers: { apikey: APP_KEY }, payload: JSON.stringify({ p_key: SECRET, p_lists: body }), muteHttpExceptions: true });
-  if (r.getResponseCode() >= 300) throw new Error("어플이 받지 못했어요: " + r.getContentText().slice(0, 300));
-  const bad = JSON.parse(r.getContentText()).bad;
+  const bad = call("push_trials", { p_lists: body }).bad;
   if (bad.length) console.warn(bad.join("\n"));
   else ended.forEach((id) => props.setProperty(id, "1"));
 }

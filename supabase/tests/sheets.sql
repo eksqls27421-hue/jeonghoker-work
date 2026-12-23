@@ -69,3 +69,17 @@ select pg_temp.api(); select pg_temp.no('틀린 열쇠로 로그인 상태 불�
 select pg_temp.is('로그인 상태 받기',public.push_logins((select v from c),'[{"store":"대목","site":"naver","ok":true},{"store":"대목","site":"catch","ok":false},{"store":"없는곳","site":"naver","ok":true}]'),2);
 reset role; select pg_temp.is('풀린 로그인 알림',pg_temp.sent() ~ '^대목 캐치테이블 로그인 필요\|[^\n]*$',true); select pg_temp.api(); select public.push_logins((select v from c),'[{"store":"대목","site":"catch","ok":false}]'); reset role; select pg_temp.is('같은 상태는 다시 알리지 않음',pg_temp.sent(),'');
 select pg_temp.be('마1'); select pg_temp.is('담당 마케터가 봄',(select count(*) from public.site_logins),2::bigint); select pg_temp.be('점주'); select pg_temp.is('매장은 안 보임',(select count(*) from public.site_logins),0::bigint); reset role;
+
+-- 매출 시트
+select pg_temp.be('팀장'); create temp table w as select public.trial_setup(p_sales=>'시트') v; grant all on w to anon, authenticated; select pg_temp.is('시트 번호 네 개',(select v-'key' from w),'{"bot":"b","muk":"","master":"m","sales":"시트"}'::jsonb);
+create function pg_temp.ps(variadic i jsonb[]) returns jsonb language sql as $$ select public.push_sales((select v->>'key' from w),to_jsonb(i)) $$;
+create function pg_temp.sl(s text,d int,n bigint) returns jsonb language sql as $$ select jsonb_build_object('store',s,'day',pg_temp.d(d),'sales',n) $$;
+reset role; create function pg_temp.sold(s text,d int) returns text language sql security definer as $$ select data->>'sales' from public.boards where kind='sales' and store_id=pg_temp.sid(s) and day=pg_temp.d(d) $$;
+select pg_temp.api(); select pg_temp.no('틀린 열쇠로 매출 불가','select public.push_sales(''x'',''[{}]'')'); select pg_temp.no('수집기 열쇠로 매출 불가','select public.push_sales((select v from c),''[{}]'')');
+select pg_temp.is('매출 받기',pg_temp.ps(pg_temp.sl('대목',40,1000),pg_temp.sl('샤브 합정',40,2000),pg_temp.sl('우나용산',40,3000),pg_temp.sl('없는곳',40,1),pg_temp.sl('대목',-3,9)),'{"bad": ["없는곳"], "saved": 3}'::jsonb);
+select pg_temp.is('같은 숫자는 그대로',pg_temp.ps(pg_temp.sl('대목',40,1000))->>'saved','0'); select pg_temp.is('바뀐 숫자만 고침',pg_temp.ps(pg_temp.sl('대목',40,1100),pg_temp.sl('우나용산',40,3000))->>'saved','1');
+reset role; select pg_temp.is('이름이 달라도 같은 매장',(select data->>'sales' from public.boards b join public.stores s on s.id=b.store_id where b.kind='sales' and s.name like '샤브인서울%합정' and b.day=pg_temp.d(40)),'2000'); select pg_temp.is('매출은 알리지 않음',pg_temp.sent(),'');
+select pg_temp.be('대표'); select public.save_board(pg_temp.sid('대목'),pg_temp.d(40),'sales','{"sales":5000}'); select pg_temp.api(); select pg_temp.ps(pg_temp.sl('대목',40,1200)); reset role; select pg_temp.is('본사가 적은 숫자는 지킴',pg_temp.sold('대목',40),'5000');
+select pg_temp.be('대표'); select public.save_board(pg_temp.sid('대목'),pg_temp.d(40),'sales','{}'); select pg_temp.api(); select pg_temp.ps(pg_temp.sl('대목',40,1200)); reset role; select pg_temp.is('지우면 다시 시트 숫자',pg_temp.sold('대목',40),'1200');
+select pg_temp.be('타점주'); select pg_temp.is('다른 매장 매출 안 보임',(select count(*) from public.boards where kind='sales' and store_id=pg_temp.sid('대목')),0::bigint); select pg_temp.be('알바'); select pg_temp.is('알바는 매출 안 보임',(select count(*) from public.boards where kind='sales'),0::bigint);
+select pg_temp.be('팀장'); select pg_temp.is('매출 연결 상태',(select (s->>'sales') is not null and (s->>'sales_sheet')::boolean from public.sheet_status() s),true); reset role;
