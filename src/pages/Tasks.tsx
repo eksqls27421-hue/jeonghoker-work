@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { byDue, fmtDay, KIND, isLate, place, STATUS, useApp, myCompanies } from "../lib";
+import { StoreTodos } from "./Boss";
 import { Page, Tag, TaskList, TaskRow } from "../ui";
 
 export function Tasks() {
@@ -20,6 +21,7 @@ export function Tasks() {
         {hq && <div className="seg" role="group" aria-label="보는 방식"><button aria-pressed={view === "store"} onClick={() => setView("store")}>매장별</button><button aria-pressed={view === "status"} onClick={() => setView("status")}>진행별</button></div>}</div>
       <div className="chips" role="group" aria-label="업무 종류">{hq && <button aria-pressed={mine} onClick={() => setMine(!mine)}>내 담당만</button>}<button aria-pressed={!kind} onClick={() => setKind("")}>전체 {count("")}</button>{Object.entries(KIND).filter(([k]) => k === kind || pool.some((t) => t.kind === k)).map(([k, n]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{n} {count(k)}</button>)}</div>
       {q.trim() ? <section className="panel"><h2>검색 결과 {list.length}건</h2><TaskList items={list} empty="맞는 업무가 없어요. 다른 단어로 찾아보세요." /></section>
+        : view === "store" && a.role.see_all ? <StoreTodos items={list} />
         : view === "store" ? <>
           {cur && <section className="panel"><header className="head sm"><h2>{cur.name}</h2><button onClick={() => setStore(null)}>접기</button></header><TaskList items={cur.items} empty="진행 중인 업무가 없어요." /></section>}
           <div className="stores">{groups.map((g) => {

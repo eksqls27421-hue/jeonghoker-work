@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { db, loadBase, loadChanges, loadDay, loadRooms, loadSignups, loadTasks, loadWaiting, say, signOut, watch, type Base, type Detail, type ReportRow, type Room, type Signup, type Task, type Topic, type Waiting } from "./api";
+import { DEMO, DEMO_ID, DEMO_ROLES, leaveDemo, showDemo } from "./demoMode";
 import { AppCtx, homeDay, inCo, myCompanies, type App } from "./lib";
 import { Home } from "./pages/Home";
 import { Join, Login, SignUp, Waiting as WaitingPage } from "./pages/Login";
@@ -18,14 +19,14 @@ import "./style.css";
 const useHash = () => { const [h, set] = useState(location.hash); useEffect(() => { const f = () => set(location.hash); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []); return h.replace(/^#\/?/, "").split("/"); };
 
 function Root() {
-  const [uid, setUid] = useState<string | null>(), [page, arg] = useHash();
-  useEffect(() => { const { data } = db.auth.onAuthStateChange((_e, s) => setUid(s?.user.id ?? null)); return () => data.subscription.unsubscribe(); }, []);
+  const [uid, setUid] = useState<string | null | undefined>(DEMO ? DEMO_ID : undefined), [page, arg] = useHash();
+  useEffect(() => { if (DEMO) return; const { data } = db.auth.onAuthStateChange((_e, s) => setUid(s?.user.id ?? null)); return () => data.subscription.unsubscribe(); }, []);
   if (page === "join" && arg) return <Join key={arg} code={arg} />;
   if (uid === undefined) return null;
   return uid ? <Shell key={uid} uid={uid} page={page} arg={arg} /> : page === "signup" ? <SignUp /> : <Login />;
 }
 
-const CO_KEY = "work-app-company";
+const CO_KEY = DEMO ? "work-app-demo-company" : "work-app-company";
 const savedCo = () => { try { return localStorage.getItem(CO_KEY) ?? ""; } catch { return ""; } };
 
 function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) {
@@ -96,4 +97,8 @@ function Toast({ text }: { text: string }) {
 }
 /** 정식으로 열 때 false로 바꾸면 맨 위 띠가 사라진다 */
 const TESTING = true;
-createRoot(document.getElementById("root")!).render(<StrictMode>{TESTING && <p className="band">테스트 중입니다</p>}<Root /></StrictMode>);
+function Band() {
+  if (DEMO) return <div className="band demo" role="region" aria-label="예시 화면"><span>예시 화면<small> · 모두 지어낸 내용이에요</small></span><select aria-label="누구의 화면으로 볼지" value={DEMO} onChange={(e) => showDemo(e.target.value)}>{DEMO_ROLES.map(([k, n]) => <option key={k} value={k}>{n} 화면</option>)}</select><button onClick={leaveDemo}>예시 끄기</button></div>;
+  return <p className="band">{TESTING && "테스트 중입니다 · "}<a href="#/demo">예시 보기</a></p>;
+}
+createRoot(document.getElementById("root")!).render(<StrictMode><Band /><Root /></StrictMode>);

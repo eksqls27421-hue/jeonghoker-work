@@ -19,7 +19,7 @@ export function Login() {
   const [id, setId] = useState(""), [pw, setPw] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const go = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setErr(""); try { await signIn(loginEmail(id), pw); } catch (x) { setErr(say(x)); } setBusy(false); };
   return <Frame title="정호커 업무 어플"><form onSubmit={go}><label>이메일<input required inputMode="email" autoCapitalize="none" autoComplete="username" value={id} onChange={(e) => setId(e.target.value)} /></label><Password label="비밀번호" value={pw} set={setPw} />{err && <p className="late" role="alert">{err}</p>}<button className="main" disabled={busy}>{busy ? "확인하는 중" : "로그인"}</button></form>
-    <a className="btn" href="#/signup">회원가입</a><Install /><p className="hint">비밀번호를 잊었다면 점장님이나 본사 관리자에게 재설정 링크를 받으면 돼요. 예전에 아이디로 가입했다면 이메일 칸에 아이디를 적어도 돼요.</p></Frame>;
+    <a className="btn" href="#/signup">회원가입</a><a className="btn" href="#/demo">로그인 없이 예시 둘러보기</a><Install /><p className="hint">비밀번호를 잊었다면 점장님이나 본사 관리자에게 재설정 링크를 받으면 돼요. 예전에 아이디로 가입했다면 이메일 칸에 아이디를 적어도 돼요.</p></Frame>;
 }
 
 export function SignUp() {

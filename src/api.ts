@@ -1,7 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
+import { DEMO, demoFetch, DEMO_NO, leaveDemo } from "./demoMode";
 
 export const APP_URL: string = import.meta.env.VITE_SUPABASE_URL, APP_KEY: string = import.meta.env.VITE_SUPABASE_KEY;
-export const db = createClient(APP_URL, APP_KEY);
+/** 예시 화면에서는 어떤 요청도 서버로 가지 않고, 로그인 정보도 읽거나 바꾸지 않는다 */
+const net: typeof fetch = DEMO ? demoFetch : (input, init) => fetch(input, init);
+export const db = createClient(APP_URL, APP_KEY, DEMO ? { global: { fetch: net }, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "work-app-demo-auth" } } : {});
 export const ID_DOMAIN = "@id.jeonghoker.invalid";
 
 export type Role = {
@@ -40,6 +43,7 @@ function ok<T>(r: { data: T | null; error: { message: string } | null }): T {
 /** 서버 오류를 사람이 읽을 말로 */
 export function say(e: unknown): string {
   const m = e instanceof Error ? e.message : String(e);
+  if (DEMO) return DEMO_NO;
   if (/row-level security|permission denied/.test(m)) return "이 작업을 할 권한이 없어요.";
   if (/fetch|network/i.test(m)) return "인터넷 연결을 확인하고 다시 시도해 주세요.";
   return /[가-힣]/.test(m) ? m : "처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
@@ -104,10 +108,10 @@ export type MenuCheck = { member_id: string | null; checked_at: string | null; m
 export const loadCheck = async (p_task: number) => (ok(await db.rpc("menu_check", { p_task })) as MenuCheck[])[0] ?? null;
 const describeUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/describe`;
 /** AI 설명이 켜져 있는지. 준비되지 않았으면 false */
-export const aiOn = () => fetch(describeUrl, { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } }).then(async (r) => r.ok && ((await r.json()) as { on: boolean }).on, () => false);
+export const aiOn = () => net(describeUrl, { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } }).then(async (r) => r.ok && ((await r.json()) as { on: boolean }).on, () => false);
 export async function describe(task: number, name: string, ing: string): Promise<Pick<MenuItem, "desc" | Lang>> {
   const token = (await db.auth.getSession()).data.session?.access_token ?? "";
-  const r = await fetch(describeUrl, { method: "POST", headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify({ task, name, ing }) });
+  const r = await net(describeUrl, { method: "POST", headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify({ task, name, ing }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error ?? "설명을 만들지 못했어요.");
   return j;
@@ -124,6 +128,7 @@ export const captionPhoto = (id: number, caption: string) => touch(db.from("desi
 export async function removePhoto(id: number, path: string) { await db.storage.from("designs").remove([path]); await touch(db.from("design_photos").delete().eq("id", id).select("id")); }
 const urls = new Map<string, { url: string; till: number }>();
 export async function imageUrl(path: string, bucket = "designs") {
+  if (path.startsWith("data:")) return path;
   const hit = urls.get(path);
   if (hit && hit.till > Date.now()) return hit.url;
   const { signedUrl } = ok(await db.storage.from(bucket).createSignedUrl(path, 3600)) as { signedUrl: string };
@@ -132,7 +137,7 @@ export async function imageUrl(path: string, bucket = "designs") {
 }
 
 async function account(body: object, token?: string) {
-  const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/join`, {
+  const r = await net(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/join`, {
     method: "POST", headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_KEY, ...(token && { Authorization: `Bearer ${token}` }) }, body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
@@ -291,7 +296,7 @@ export async function registerPush() {
   const reg = await navigator.serviceWorker.register("./sw.js"); await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
-    const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/push`, { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } });
+    const r = await net(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/push`, { headers: { apikey: import.meta.env.VITE_SUPABASE_KEY } });
     if (!r.ok) throw new Error("알림을 켜지 못했어요. 잠시 뒤 다시 시도해 주세요.");
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: ((await r.json()) as { key: string }).key });
   }
@@ -300,6 +305,7 @@ export async function registerPush() {
 }
 /** 로그아웃하면 이 기기로 더는 알림이 오지 않게 한다 */
 export async function signOut() {
+  if (DEMO) return leaveDemo();
   try {
     const sub = canPush() && Notification.permission === "granted" ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : null;
     if (sub) { await db.rpc("stop_push", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
@@ -310,6 +316,7 @@ export async function signOut() {
 export type Topic = "tasks" | "rooms" | "reports" | "spend";
 const TOPICS: Record<Topic, string[]> = { tasks: ["tasks", "messages", "task_costs", "design_versions", "design_briefs"], rooms: ["room_posts", "post_reactions", "rooms"], reports: ["reports", "report_comments"], spend: ["expenses"] };
 export function watch(onChange: (t: Topic) => void, onBack: () => void) {
+  if (DEMO) return () => {};
   const timers = new Map<Topic, ReturnType<typeof setTimeout>>(), ch = db.channel("work");
   for (const topic of Object.keys(TOPICS) as Topic[]) for (const table of TOPICS[topic])
     ch.on("postgres_changes", { event: "*", schema: "public", table }, () => { clearTimeout(timers.get(topic)); timers.set(topic, setTimeout(() => onChange(topic), 400)); });
@@ -323,6 +330,20 @@ export function watch(onChange: (t: Topic) => void, onBack: () => void) {
 export type BoardKind = "book" | "voc" | "sales" | "weather";
 export type Board<T = Record<string, unknown>> = { store_id: string | null; day: string; kind: BoardKind; data: T; updated_by: string; updated_at: string };
 export const loadBoards = async (days: string[], kinds: BoardKind[]) => ok(await db.from("boards").select("store_id,day,kind,data,updated_by,updated_at").in("day", days).in("kind", kinds)) as Board[];
+/** 오전·오후 날씨. w 하늘 상태, t 평균 기온, h 비나 눈이 온 시간 수 */
+export type Half = { w: "clear" | "partly" | "cloudy" | "fog" | "rain" | "snow" | "sleet"; t: number; h: number };
+export type Sky = Record<string, { am?: Half; pm?: Half }>;
+const skies = new Map<string, { sky: Sky; till: number }>();
+/** 날짜마다 관측소별 날씨. 곁들이는 정보라 못 읽으면 빈 채로 둔다 */
+export async function loadSky(days: string[]): Promise<Record<string, Sky>> {
+  const miss = days.filter((d) => !((skies.get(d)?.till ?? 0) > Date.now()));
+  if (miss.length) try {
+    const token = (await db.auth.getSession()).data.session?.access_token ?? "";
+    const r = await net(`${APP_URL}/functions/v1/weather`, { method: "POST", headers: { "Content-Type": "application/json", apikey: APP_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify({ days: miss }) });
+    if (r.ok) { const j = (await r.json()) as Record<string, Sky>; for (const d of miss) skies.set(d, { sky: j[d] ?? {}, till: Date.now() + 20 * 60e3 }); }
+  } catch { /* 다음에 화면을 열 때 다시 묻는다 */ }
+  return Object.fromEntries(days.map((d) => [d, skies.get(d)?.sky ?? {}]));
+}
 export async function saveBoard(p_store: string | null, p_day: string, p_kind: BoardKind, p_data: object) { ok(await db.rpc("save_board", { p_store, p_day, p_kind, p_data })); }
 export type VocPost = { id: number; store_id: string; day: string; kind: "voice" | "action"; author: string; body: string; created_at: string; edited_at: string | null };
 export const loadVocPosts = async (day: string) => ok(await db.from("voc_posts").select("*").eq("day", day).order("created_at")) as VocPost[];

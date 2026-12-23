@@ -1,4 +1,4 @@
-import type { Store } from "./api";
+import type { Half, Sky, Store } from "./api";
 import { addDays, fmtDay, today } from "./lib";
 
 /** 예약 한 팀. n 이름, tel 연락처 뒷자리, q 요청 (30일 뒤 서버가 지운다) */
@@ -110,6 +110,12 @@ export function vocText(store: string, day: string, v: Voc, full = false) {
 
 // ── 전 지점 매출추이 ──────────────────────────────────
 export const REGIONS = ["성수", "마포", "압구정", "용산", "마곡", "동탄"];
+const SKY: Record<Half["w"], [string, string]> = { clear: ["☀️", "맑음"], partly: ["⛅", "구름 조금"], cloudy: ["☁️", "흐림"], fog: ["🌫️", "안개"], rain: ["🌧️", "비"], snow: ["❄️", "눈"], sleet: ["🌨️", "눈·비"] };
+/** 매장에서 가까운 관측소: 동탄은 오산, 성수·압구정은 성남, 나머지는 김포 */
+export const spotOf = (name: string) => (/동탄/.test(name) ? "RKSO" : /성수|압구정/.test(name) ? "RKSM" : "RKSS");
+export const skyOf = (sky: Sky | undefined, name: string) => { const x = sky?.[spotOf(name)]; return ([["오전", x?.am], ["오후", x?.pm]] as const).flatMap(([n, h]) => (h ? [{ n, icon: SKY[h.w][0], word: SKY[h.w][1], t: h.t, h: h.h, wet: ["rain", "snow", "sleet"].includes(h.w) }] : [])); };
+/** 보내는 글에 넣는 한 줄 */
+export const skyText = (sky: Sky | undefined, name: string) => skyOf(sky, name).map((x) => `${x.n} ${x.icon}${x.t}℃`).join(" ");
 export type Trend = { name: string; now: number | null; was: number | null };
 const p2 = (now: number, was: number) => { const d = (now / was - 1) * 100; return `${d < 0 ? "▼" : "▲"} ${Math.abs(d).toFixed(2)}%`; };
 export const rate = p2;
