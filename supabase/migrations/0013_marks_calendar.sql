@@ -134,34 +134,34 @@ from public.boards b where b.kind='book' and b.day=any(p_days) and private.book_
 
 -- ── 함께 쓰는 달력: 미팅, 회의, 손익 보고일 ──────────────────
 create table public.events(
-  id bigint generated always as identity primary key, kind text not null check (kind in ('meeting','conference','pnl','etc')), title text not null check (char_length(title) between 1 and 80),
-  day date not null, at time, repeat text not null default '' check (repeat in ('','week','month')), until date, memo text not null default '' check (char_length(memo)<=2000),
+  id bigint generated always as identity primary key, kind text not null check (kind in ('meeting','conference','pnl','mukstar','design','shoot','menu','etc')), title text not null check (char_length(title) between 1 and 80),
+  day date not null, to_day date, at time, repeat text not null default '' check (repeat in ('','week','month')), until date, memo text not null default '' check (char_length(memo)<=2000),
   everyone boolean not null default false, people uuid[] not null default '{}', stores uuid[] not null default '{}', companies text[] not null default '{}',
-  created_by uuid not null references public.members, created_at timestamptz not null default now(), check (until is null or until>=day), check (cardinality(people)<=200 and cardinality(stores)<=60 and cardinality(companies)<=10));
--- 만든 사람과 고른 사람·매장·회사만. 회사는 그 회사 담당과 대표·팀장
-create function private.in_event(p_member uuid,p_by uuid,p_all boolean,p_people uuid[],p_stores uuid[],p_companies text[]) returns boolean language sql stable security definer set search_path='' as $$
-select exists(select 1 from public.members m join public.roles r on r.id=m.role_id where m.id=p_member and m.active and (p_all or m.id=p_by or m.id=any(p_people)
+  created_by uuid not null references public.members, created_at timestamptz not null default now(), check (until is null or until>=day), check (to_day is null or (repeat='' and to_day between day and day+366)), check (cardinality(people)<=200 and cardinality(stores)<=60 and cardinality(companies)<=10));
+-- 만든 사람과 고른 사람·매장·회사만. 회사는 그 회사 담당과 대표·팀장. 먹스타 일정은 디자이너에게 안 보인다(직접 고른 디자이너만)
+create function private.in_event(p_member uuid,p_by uuid,p_all boolean,p_people uuid[],p_stores uuid[],p_companies text[],p_kind text) returns boolean language sql stable security definer set search_path='' as $$
+select exists(select 1 from public.members m join public.roles r on r.id=m.role_id where m.id=p_member and m.active and (p_kind<>'mukstar' or not r.see_design or m.id=p_by or m.id=any(p_people)) and (p_all or m.id=p_by or m.id=any(p_people)
   or exists(select 1 from public.member_stores s where s.member_id=m.id and s.store_id=any(p_stores)) or (r.see_all and cardinality(p_companies)>0) or exists(select 1 from public.member_companies c where c.member_id=m.id and c.company_id=any(p_companies)))) $$;
 alter table public.events enable row level security;
 revoke all on public.events from anon, authenticated; grant select on public.events to authenticated;
-create policy r on public.events for select to authenticated using (private.in_event((select auth.uid()),created_by,everyone,people,stores,companies));
+create policy r on public.events for select to authenticated using (private.in_event((select auth.uid()),created_by,everyone,people,stores,companies,kind));
 -- 반복 일정이 그날 있는지. 31일처럼 없는 날은 그달 마지막 날로 본다
 create function private.event_on(e public.events,d date) returns boolean language sql immutable set search_path='' as $$
 select d>=e.day and (e.until is null or d<=e.until) and case e.repeat when 'week' then (d-e.day)%7=0
-  when 'month' then extract(day from d)=least(extract(day from e.day),extract(day from (date_trunc('month',d::timestamp)+interval '1 month -1 day'))) else d=e.day end $$;
+  when 'month' then extract(day from d)=least(extract(day from e.day),extract(day from (date_trunc('month',d::timestamp)+interval '1 month -1 day'))) else d<=coalesce(e.to_day,e.day) end $$;
 create function private.event_people(e public.events) returns uuid[] language sql stable security definer set search_path='' as
-$$ select coalesce(array_agg(m.id),'{}') from public.members m where private.in_event(m.id,e.created_by,e.everyone,e.people,e.stores,e.companies) $$;
+$$ select coalesce(array_agg(m.id),'{}') from public.members m where private.in_event(m.id,e.created_by,e.everyone,e.people,e.stores,e.companies,e.kind) $$;
 create function private.event_line(e public.events,d date) returns text language sql stable set search_path='' as
-$$ select to_char(d,'FMMM/FMDD')||coalesce(' '||to_char(e.at,'HH24:MI'),'')||case when e.memo<>'' then ' · '||e.memo else '' end $$;
+$$ select to_char(d,'FMMM/FMDD')||coalesce('~'||to_char(e.to_day,'FMMM/FMDD'),'')||coalesce(' '||to_char(e.at,'HH24:MI'),'')||case when e.memo<>'' then ' · '||e.memo else '' end $$;
 
 create function public.save_event(p jsonb) returns bigint language plpgsql security definer set search_path='' as $$
 declare e public.events; m private.me_t; v_id bigint := (p->>'id')::bigint; old public.events;
 begin
   select * into m from private.me(); if m.id is null then raise exception '로그인이 필요해요' using errcode='42501'; end if;
   e := jsonb_populate_record(null::public.events,jsonb_build_object('repeat','','memo','','everyone',false,'people','[]'::jsonb,'stores','[]'::jsonb,'companies','[]'::jsonb)||(p-'id'-'created_by'-'created_at'));
-  e.title := trim(e.title); e.created_by := m.id; e.created_at := now();
+  e.title := trim(e.title); if e.repeat<>'' or e.to_day<=e.day then e.to_day := null; end if; e.created_by := m.id; e.created_at := now();
   if v_id is not null then
-    select * into old from public.events x where x.id=v_id and private.in_event(m.id,x.created_by,x.everyone,x.people,x.stores,x.companies);
+    select * into old from public.events x where x.id=v_id and private.in_event(m.id,x.created_by,x.everyone,x.people,x.stores,x.companies,x.kind);
     if old.id is null or not (old.created_by=m.id or (m.r).see_all) then raise exception '만든 사람과 대표·팀장만 고칠 수 있어요' using errcode='42501'; end if;
   end if;
   -- 매장 사람은 자기 매장까지, 직원·알바는 혼자 보는 일정만. 본사는 자기 담당 회사까지
@@ -171,22 +171,22 @@ begin
   if (m.r).side='hq' and not (m.r).see_all and ((e.everyone and not m.is_admin) or exists(select 1 from unnest(e.companies) c where not exists(select 1 from public.member_companies x where x.member_id=m.id and x.company_id=c))
       or exists(select 1 from unnest(e.stores) s where not exists(select 1 from public.stores t join public.member_companies x on x.company_id=t.company_id where t.id=s and x.member_id=m.id))) then raise exception '담당 회사와 매장에만 알릴 수 있어요' using errcode='42501'; end if;
   if v_id is not null then
-    update public.events set kind=e.kind,title=e.title,day=e.day,at=e.at,repeat=e.repeat,until=e.until,memo=e.memo,everyone=e.everyone,people=e.people,stores=e.stores,companies=e.companies where id=v_id; return v_id;
+    update public.events set kind=e.kind,title=e.title,day=e.day,to_day=e.to_day,at=e.at,repeat=e.repeat,until=e.until,memo=e.memo,everyone=e.everyone,people=e.people,stores=e.stores,companies=e.companies where id=v_id; return v_id;
   end if;
-  insert into public.events(kind,title,day,at,repeat,until,memo,everyone,people,stores,companies,created_by) values(e.kind,e.title,e.day,e.at,e.repeat,e.until,e.memo,e.everyone,e.people,e.stores,e.companies,m.id) returning * into e;
+  insert into public.events(kind,title,day,to_day,at,repeat,until,memo,everyone,people,stores,companies,created_by) values(e.kind,e.title,e.day,e.to_day,e.at,e.repeat,e.until,e.memo,e.everyone,e.people,e.stores,e.companies,m.id) returning * into e;
   perform private.notify(array_remove(private.event_people(e),m.id),'새 일정: '||e.title,private.event_line(e,e.day),'calendar/'||e.day);
   return e.id;
 end $$;
 create function public.drop_event(p_id bigint) returns void language plpgsql security definer set search_path='' as $$
 begin
-  delete from public.events x where x.id=p_id and (x.created_by=auth.uid() or (private.has('see_all') and private.in_event(auth.uid(),x.created_by,x.everyone,x.people,x.stores,x.companies)));
+  delete from public.events x where x.id=p_id and (x.created_by=auth.uid() or (private.has('see_all') and private.in_event(auth.uid(),x.created_by,x.everyone,x.people,x.stores,x.companies,x.kind)));
   if not found then raise exception '만든 사람과 대표·팀장만 지울 수 있어요' using errcode='42501'; end if;
 end $$;
--- 전날 저녁 6시와 당일 아침 8시에 알린다
+-- 전날 저녁 6시와 당일 아침 8시에 알린다. 여러 날 일정은 첫날만
 create function private.remind_events(p_day date,p_word text) returns void language plpgsql security definer set search_path='' as $$
 declare e public.events;
 begin
-  for e in select * from public.events x where private.event_on(x,p_day) loop perform private.notify(private.event_people(e),p_word||' 일정: '||e.title,private.event_line(e,p_day),'calendar/'||p_day); end loop;
+  for e in select * from public.events x where private.event_on(x,p_day) and (x.to_day is null or x.day=p_day) loop perform private.notify(private.event_people(e),p_word||' 일정: '||e.title,private.event_line(e,p_day),'calendar/'||p_day); end loop;
 end $$;
 create extension if not exists pg_cron;
 select cron.schedule('events-tomorrow','0 9 * * *',$$select private.remind_events((now() at time zone 'Asia/Seoul')::date+1,'내일')$$), cron.schedule('events-today','0 23 * * *',$$select private.remind_events((now() at time zone 'Asia/Seoul')::date,'오늘')$$);

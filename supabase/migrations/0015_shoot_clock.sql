@@ -68,7 +68,7 @@ end $$;
 create or replace function private.remind_events(p_day date,p_word text) returns void language plpgsql security definer set search_path='' as $$
 declare e public.events; k record;
 begin
-  for e in select * from public.events x where private.event_on(x,p_day) loop perform private.notify(private.event_people(e),p_word||' 일정: '||e.title,private.event_line(e,p_day),'calendar/'||p_day); end loop;
+  for e in select * from public.events x where private.event_on(x,p_day) and (x.to_day is null or x.day=p_day) loop perform private.notify(private.event_people(e),p_word||' 일정: '||e.title,private.event_line(e,p_day),'calendar/'||p_day); end loop;
   for k in select t.id,t.title,s.at,b.name from public.shoot_plans s join public.tasks t on t.id=s.task_id left join public.stores b on b.id=t.store_id where s.state='set' and t.status<3 and (s.at at time zone 'Asia/Seoul')::date=p_day loop
     perform private.notify(private.shoot_people(k.id,true,true),p_word||' 촬영: '||k.title,concat_ws(' · ',private.shoot_time(k.at),k.name),'task/'||k.id); end loop;
 end $$;

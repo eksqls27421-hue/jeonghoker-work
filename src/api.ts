@@ -429,9 +429,9 @@ export const patchMine = (id: number, x: Partial<MyNote>) => touch(db.from("my_n
 export const dropMine = async (id: number) => { ok(await db.from("my_notes").delete().eq("id", id)); };
 
 // ── 함께 쓰는 달력 ─────────────────────────────────────
-export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "etc"; title: string; day: string; at: string | null; repeat: "" | "week" | "month"; until: string | null; memo: string; everyone: boolean; people: string[]; stores: string[]; companies: string[]; created_by: string };
+export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "mukstar" | "design" | "shoot" | "menu" | "etc"; title: string; day: string; /** 여러 날이면 끝나는 날. 반복이면 비어 있다 */ to_day: string | null; at: string | null; repeat: "" | "week" | "month"; until: string | null; memo: string; everyone: boolean; people: string[]; stores: string[]; companies: string[]; created_by: string };
 /** 그 기간에 걸칠 수 있는 일정. 반복은 화면에서 펼친다 */
-export const loadEvents = async (from: string, to: string) => ok(await db.from("events").select("*").lte("day", to).or(`and(repeat.eq.,day.gte.${from}),and(repeat.neq.,until.is.null),and(repeat.neq.,until.gte.${from})`)) as PlanEvent[];
+export const loadEvents = async (from: string, to: string) => ok(await db.from("events").select("*").lte("day", to).or(`and(repeat.eq.,day.gte.${from}),and(repeat.eq.,to_day.gte.${from}),and(repeat.neq.,until.is.null),and(repeat.neq.,until.gte.${from})`)) as PlanEvent[];
 export const saveEvent = async (p: Omit<PlanEvent, "id" | "created_by"> & { id?: number }) => ok(await db.rpc("save_event", { p })) as number;
 export async function dropEvent(p_id: number) { ok(await db.rpc("drop_event", { p_id })); }
 /** 아직 날짜를 맞추는 중인 촬영 요청 */

@@ -5,7 +5,6 @@ import { addDays, BOOKS, fmtDay, fmtTime, homeDay, man, NATIONS, nameOf, PART, r
 import { BookFields, Bookings, fillNumbers, SalesFields, Diff, splitSales, totalSales } from "./Numbers";
 import { useStores } from "./Shops";
 import { TrendView } from "./Trend";
-import { LookPick, SalesMonth, useLook } from "./SalesMonth";
 import { useOrder } from "../order";
 import { Marks, noteOf, noteRank, NoteTags, Seen } from "../marks";
 import { AddLink, Attach, Files, Fold, LinkList, Long, Page, Sheet } from "../ui";
@@ -17,7 +16,7 @@ export function Reports({ reportId }: { reportId?: string }) {
   const jump = reportId?.match(/^trend-(\d{4}-\d\d-\d\d)$/)?.[1]; useEffect(() => { if (jump) { setTab("trend"); setDay(jump); location.replace("#/reports"); } }, [jump]);
   const again = useCallback(() => bump((x) => x + 1), []);
   useEffect(() => { let on = true; loadDay(day).then((x) => { if (on) { setRows(x); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [day, a.tick.reports, n]);
-  const stores = useStores(), [look, setLook] = useLook();
+  const stores = useStores();
   const get = (s: string, p: string) => rows?.find((x) => x.store_id === s && x.part === p && (p !== "hall" || x.sales !== null)), halls = stores.map((s) => get(s.id, "hall")).filter((x): x is ReportRow => !!x), missing = stores.filter((s) => !get(s.id, "hall"));
   const sum = (f: (x: ReportRow) => number | null) => halls.reduce((t, x) => t + (f(x) ?? 0), 0), both = halls.filter((x) => x.last_week && x.sales !== null), works = (rows ?? []).filter((x) => x.part === "work");
   const top = (s: string) => Math.max(...(["hall", "kitchen"] as const).map((p) => { const x = get(s, p); return x ? noteRank(noteOf(a, "report", x.id)) : 0; }));
@@ -30,7 +29,7 @@ export function Reports({ reportId }: { reportId?: string }) {
     <Page title="보고" action={<div className="btns"><button aria-label="전날" onClick={() => setDay(addDays(day, -1))}>이전</button><input type="date" aria-label="날짜" max={today()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><button aria-label="다음 날" disabled={day >= today()} onClick={() => setDay(addDays(day, 1))}>다음</button></div>}>
       {canStore && hq && <div className="chips" role="group" aria-label="보고 종류"><button aria-pressed={tab === "store"} onClick={() => { setTab("store"); }}>매장 보고</button><button aria-pressed={tab === "trend"} onClick={() => { if (tab !== "trend" && day === today()) setDay(addDays(day, -1)); setTab("trend"); }}>매출추이</button><button aria-pressed={tab === "work"} onClick={() => setTab("work")}>본사 업무</button></div>}
       {bad && <p className="alert" role="alert">보고를 불러오지 못했어요. <button onClick={again}>다시 시도</button></p>}
-      {tab === "trend" ? <><LookPick look={look} set={setLook} />{look === "month" ? <SalesMonth stores={stores} onDay={(d) => { setDay(d); setLook("list"); }} /> : <TrendView key={day} day={day} stores={stores} />}</> : tab === "work" && hq ? <>
+      {tab === "trend" ? <TrendView key={day} day={day} stores={stores} /> : tab === "work" && hq ? <>
         <MyWork key={day} day={day} />
         <section className="panel"><h2>{fmtDay(day)} 본사 업무</h2>{works.filter((x) => x.author !== a.me.id).sort((x, y) => noteRank(noteOf(a, "report", y.id)) - noteRank(noteOf(a, "report", x.id))).map((x) => <button key={x.id} className="row" onClick={() => { location.hash = `#/reports/${x.id}`; }}><span className={`dot ${x.items && x.items === x.done ? "s3" : "s1"}`} aria-hidden="true" /><span className="rowt"><b>{nameOf(a, x.author)} <small className="off">{roleOf(a, x.author)}</small></b><small className="one">{x.items ? `${x.items}개 중 ${x.done}개 끝 · ` : ""}{x.line}</small></span><NoteTags n={noteOf(a, "report", x.id)} />{x.files > 0 && <em className="tag">첨부 {x.files}</em>}{x.comments > 0 && <em className="tag">댓글 {x.comments}</em>}</button>)}
           {works.every((x) => x.author === a.me.id) && <p className="empty">아직 다른 사람이 쓴 업무가 없어요.</p>}</section>
