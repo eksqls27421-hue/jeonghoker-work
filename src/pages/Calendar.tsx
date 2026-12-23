@@ -4,6 +4,7 @@ import { addDays, fmtDay, inCo, myCompanies, nameOf, today, useApp, weekday } fr
 import { MonthGrid, monthDays, MonthHead } from "../month";
 import { EVENT, PLAN, usePlan, type Item } from "../plan";
 import { Fold, Page, Sheet, StorePick } from "../ui";
+import { DazongTerms } from "./SheetLists";
 import { Trials } from "./Trials";
 
 const VIEW = "work-app-calendar", savedView = () => { try { return localStorage.getItem(VIEW) === "week" ? "week" : "month"; } catch { return "month"; } };
@@ -23,7 +24,7 @@ export function Calendar({ arg }: { arg?: string }) {
   const daily = on(sel).length ? <div className="list">{on(sel).map((x) => <PlanRow key={x.key} x={x} onEvent={setShow} />)}</div> : <p className="empty">일정이 없어요.</p>;
   return <Page title="일정" action={trials ? undefined : <button className="main" onClick={add}>일정 추가</button>}>
     <div className="chips tight" role="group" aria-label="보기"><button aria-pressed={!trials && month} onClick={() => pick("month")}>달력</button><button aria-pressed={!trials && !month} onClick={() => pick("week")}>주간 일정</button>{!a.role.see_paid && !a.role.see_design && <button aria-pressed={trials} onClick={() => { location.hash = "#/calendar/trials"; }}>먹스타·체험단 현황</button>}</div>
-    {trials ? <Trials /> : <>
+    {trials ? <><Trials /><DazongTerms /></> : <>
       {bad && <p className="alert" role="alert">일정 일부를 불러오지 못했어요. <button onClick={() => void reload()}>다시 시도</button></p>}
       {month ? <><MonthHead day={sel} set={setSel} />
         <MonthGrid day={sel} onPick={(d) => { setSel(d); setOpen(true); }} label={(d) => `일정 ${on(d).length}개`} cell={(d, lines, slim) => { const l = on(d), n = l.length > lines ? Math.max(0, lines - 1) : lines; return <><b>{+d.slice(8)}</b>{slim || lines < 2 ? <><span className="dots" aria-hidden="true">{[...new Set(l.map((x) => x.type))].map((t) => <i key={t} className={`dot p-${t}`} />)}</span>{l.length > 0 && lines > 0 && <small className="more">{l.length}개</small>}</> : <>{l.slice(0, n).map((x) => <em key={x.key} className={`${PLAN[x.type][1]}${x.done ? " fin" : ""}`}>{x.at && <small>{x.at}</small>} {x.title}</em>)}{l.length > n && <small className="more">외 {l.length - n}개</small>}</>}</>; }} /></>

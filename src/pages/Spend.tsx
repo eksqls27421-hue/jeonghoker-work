@@ -4,20 +4,21 @@ import { fmtDay, fmtTime, inCo, mayPay, myCompanies, nameOf, PAY_BY, SPEND_KIND,
 import { Excel } from "../excel";
 import { Attach, Files, Fold, Page, Sheet } from "../ui";
 import { TaskCosts } from "./More";
+import { AgencyPays } from "./SheetLists";
 
 const shift = (m: string, n: number) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
 
 export function Spend({ spendId }: { spendId?: string }) {
-  const a = useApp(), both = a.role.can_cost, spot = (e: { store_id: string | null; company_id: string }) => a.stores.find((s) => s.id === e.store_id)?.name ?? `${a.companies.find((c) => c.id === e.company_id)?.name ?? ""} 본사`;
-  const [tab, setTab] = useState<"spend" | "task">("spend"), [month, setMonth] = useState(today().slice(0, 7)), [all, setAll] = useState<Expense[]>(), [bad, setBad] = useState(false), [form, setForm] = useState<Expense | "new" | null>(null), [n, bump] = useState(0), again = useCallback(() => bump((x) => x + 1), []);
+  const a = useApp(), both = a.role.can_cost, agency = a.role.see_all || a.role.see_paid || a.me.is_admin, spot = (e: { store_id: string | null; company_id: string }) => a.stores.find((s) => s.id === e.store_id)?.name ?? `${a.companies.find((c) => c.id === e.company_id)?.name ?? ""} 본사`;
+  const [tab, setTab] = useState<"spend" | "task" | "agency">("spend"), [month, setMonth] = useState(today().slice(0, 7)), [all, setAll] = useState<Expense[]>(), [bad, setBad] = useState(false), [form, setForm] = useState<Expense | "new" | null>(null), [n, bump] = useState(0), again = useCallback(() => bump((x) => x + 1), []);
   useEffect(() => { let on = true; loadExpenses(month, shift(month, 1)).then((x) => { if (on) { setAll(x); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [month, a.tick.spend, n]);
   const l = (all ?? []).filter((e) => inCo(a, e.company_id)), sum = (x: Expense[]) => won(x.reduce((s, e) => s + e.amount, 0)), tr = (s: number) => l.filter((e) => e.pay_by === "transfer" && e.status === s), now = l.filter((e) => e.day.startsWith(month));
   const groups: [string, Expense[], boolean][] = [["입금 대기", tr(0), true], ["다시 확인", tr(2), true], ["입금 완료", tr(1), false], ["법인카드", l.filter((e) => e.pay_by === "card"), false], ["쿠팡·네이버페이", l.filter((e) => e.pay_by === "easy"), false]];
   const kinds = Object.keys(SPEND_KIND).map((k) => [k, now.filter((e) => e.category === k)] as const).filter(([, x]) => x.length);
   return (
     <Page title={both ? "정산" : "지출"} action={<button className="main" onClick={() => setForm("new")}>지출 올리기</button>}>
-      {both && <div className="chips" role="group" aria-label="정산 종류"><button aria-pressed={tab === "spend"} onClick={() => setTab("spend")}>지출결의</button><button aria-pressed={tab === "task"} onClick={() => setTab("task")}>업무 비용</button></div>}
-      {tab === "task" ? <TaskCosts /> : <>
+      {(both || agency) && <div className="chips" role="group" aria-label="정산 종류"><button aria-pressed={tab === "spend"} onClick={() => setTab("spend")}>지출결의</button>{both && <button aria-pressed={tab === "task"} onClick={() => setTab("task")}>업무 비용</button>}{agency && <button aria-pressed={tab === "agency"} onClick={() => setTab("agency")}>대행사 입금</button>}</div>}
+      {tab === "agency" ? <AgencyPays /> : tab === "task" ? <TaskCosts /> : <>
         <div className="monthbar"><button onClick={() => setMonth(shift(month, -1))}>이전 달</button><b>{+month.slice(5)}월 {sum(now)}</b><button disabled={month >= today().slice(0, 7)} onClick={() => setMonth(shift(month, 1))}>다음 달</button>{l.length > 0 && <Excel key={month} name={`지출 ${month}`} cols={["날짜", "어디", "부서", "종류", "받는 곳", "내용", "금액", "결제", "상태", "입금 계좌", "올린 사람", "입금한 때"]} rows={() => l.map((e) => ({ id: String(e.id), name: `${e.payee} ${won(e.amount)}`, sub: `${spot(e)} · ${SPEND_KIND[e.category]} · ${fmtDay(e.day)}`, cells: [e.day, spot(e), SPEND_PART[e.part], SPEND_KIND[e.category], e.payee, e.memo, e.amount, PAY_BY[e.pay_by], e.pay_by === "transfer" ? SPEND_STATUS[e.status] : "", e.account, nameOf(a, e.created_by), e.paid_at ? fmtTime(e.paid_at) : ""] }))} />}</div>
         {bad && <p className="alert" role="alert">지출을 불러오지 못했어요. <button onClick={again}>다시 시도</button></p>}
         {!all && !bad ? <p className="empty">불러오는 중</p> : groups.map(([name, x, open]) => <Fold key={name} title={name} sum={x.length ? `${x.length}건 · ${sum(x)}` : "없음"} open={open && x.length > 0}>

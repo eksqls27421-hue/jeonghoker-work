@@ -71,7 +71,7 @@ reset role; select pg_temp.is('풀린 로그인 알림',pg_temp.sent() ~ '^대�
 select pg_temp.be('마1'); select pg_temp.is('담당 마케터가 봄',(select count(*) from public.site_logins),2::bigint); select pg_temp.be('점주'); select pg_temp.is('매장은 안 보임',(select count(*) from public.site_logins),0::bigint); reset role;
 
 -- 매출 시트
-select pg_temp.be('팀장'); create temp table w as select public.trial_setup(p_sales=>'시트') v; grant all on w to anon, authenticated; select pg_temp.is('시트 번호 네 개',(select v-'key' from w),'{"bot":"b","muk":"","master":"m","sales":"시트"}'::jsonb);
+select pg_temp.be('팀장'); create temp table w as select public.trial_setup(p_sales=>'시트') v; grant all on w to anon, authenticated; select pg_temp.is('시트 번호 네 개',(select v-'key' from w),'{"bot":"b","muk":"","master":"m","sales":"시트","dazong":"","pay":""}'::jsonb);
 create function pg_temp.ps(variadic i jsonb[]) returns jsonb language sql as $$ select public.push_sales((select v->>'key' from w),to_jsonb(i)) $$;
 create function pg_temp.sl(s text,d int,n bigint) returns jsonb language sql as $$ select jsonb_build_object('store',s,'day',pg_temp.d(d),'sales',n) $$;
 reset role; create function pg_temp.sold(s text,d int) returns text language sql security definer as $$ select data->>'sales' from public.boards where kind='sales' and store_id=pg_temp.sid(s) and day=pg_temp.d(d) $$;
@@ -82,4 +82,15 @@ reset role; select pg_temp.is('이름이 달라도 같은 매장',(select data->
 select pg_temp.be('대표'); select public.save_board(pg_temp.sid('대목'),pg_temp.d(40),'sales','{"sales":5000}'); select pg_temp.api(); select pg_temp.ps(pg_temp.sl('대목',40,1200)); reset role; select pg_temp.is('본사가 적은 숫자는 지킴',pg_temp.sold('대목',40),'5000');
 select pg_temp.be('대표'); select public.save_board(pg_temp.sid('대목'),pg_temp.d(40),'sales','{}'); select pg_temp.api(); select pg_temp.ps(pg_temp.sl('대목',40,1200)); reset role; select pg_temp.is('지우면 다시 시트 숫자',pg_temp.sold('대목',40),'1200');
 select pg_temp.be('타점주'); select pg_temp.is('다른 매장 매출 안 보임',(select count(*) from public.boards where kind='sales' and store_id=pg_temp.sid('대목')),0::bigint); select pg_temp.be('알바'); select pg_temp.is('알바는 매출 안 보임',(select count(*) from public.boards where kind='sales'),0::bigint);
-select pg_temp.be('팀장'); select pg_temp.is('매출 연결 상태',(select (s->>'sales') is not null and (s->>'sales_sheet')::boolean from public.sheet_status() s),true); reset role;
+select pg_temp.be('팀장'); select pg_temp.is('매출 연결 상태',(select (s->>'sales') is not null and s->'sheets'='["sales"]' from public.sheet_status() s),true); reset role;
+
+-- 따종 입점 기간과 대행사 입금현황
+create function pg_temp.pt(k text,r text) returns int language sql as $$ select public.push_tables((select v->>'key' from w),k,r::jsonb) $$;
+select pg_temp.api(); select pg_temp.no('틀린 열쇠로 표 불가','select public.push_tables(''x'',''pay'',''[{}]'')'); select pg_temp.no('모르는 표 불가','select pg_temp.pt(''etc'',''[{}]'')'); select pg_temp.no('빈 표는 지우지 않음','select pg_temp.pt(''pay'',''[]'')');
+select pg_temp.is('입금현황 받기',pg_temp.pt('pay','[{"store":"대목","agency":"가","co":"jhk"},{"store":"우나 마곡(인계)","agency":"나","co":"jhk"},{"store":"스케줄 성수","agency":"다","co":"schedule"},{"store":"","agency":"라","co":"schedule"}]'),4);
+select pg_temp.is('따종 받기',pg_temp.pt('dazong',jsonb_build_array(jsonb_build_object('store','대목 합정점','to',pg_temp.d(-30)),jsonb_build_object('store','거래처','to',pg_temp.d(-29)))::text),2);
+reset role; select pg_temp.is('매장 이름으로 회사 나눔',(select string_agg(kind||company_id||jsonb_array_length(rows),',' order by kind,company_id) from public.sheet_lists),'dazongjhk1,dazongwefun1,payjhk2,payschedule2');
+select pg_temp.is('따종 30일 전 알림',(select case when extract(hour from now() at time zone 'Asia/Seoul')>=9 then t ~ '^대목 합정점 따종 입점 30일 남음' and t !~ '거래처' else t='' end from (select pg_temp.sent() t) x),true);
+select pg_temp.api(); select pg_temp.pt('pay','[{"store":"대목","agency":"가"}]'); reset role; select pg_temp.is('표에서 빠진 회사는 지움',(select string_agg(company_id,',') from public.sheet_lists where kind='pay'),'jhk');
+select pg_temp.be('대표'); select pg_temp.is('대표는 모두',(select count(*) from public.sheet_lists),3::bigint); select pg_temp.be('마1'); select pg_temp.is('마케터는 입금현황 안 보임',(select count(*) from public.sheet_lists where kind='pay'),0::bigint); select pg_temp.is('마케터는 담당 회사 따종만',(select count(*)>0 and bool_and(exists(select 1 from public.member_companies c where c.member_id=auth.uid() and c.company_id=l.company_id)) from public.sheet_lists l),true);
+select pg_temp.be('점장'); select pg_temp.is('점장은 둘 다 안 보임',(select count(*) from public.sheet_lists),0::bigint); select pg_temp.no('직접 못 고침','delete from public.sheet_lists'); reset role;

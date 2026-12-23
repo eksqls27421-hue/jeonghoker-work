@@ -2,6 +2,7 @@
 // 서버 대신 이 파일이 답하므로 여기서 보이는 것은 어디에도 저장되지 않고 알림도 나가지 않는다.
 import type { Board, Company, Expense, Member, MenuItem, Post, ReportDetail, Role, Room, Sky, Store, Task, Trial, Visit, VocPost } from "./api";
 import type { Book, Review, Row, Voc } from "./boards";
+import type { AgencyPay, Dazong } from "./api";
 import { addDays, today, weekday } from "./lib";
 import { DEMO_ID, DEMO_NO } from "./demoMode";
 import { staffWorld } from "./demoStaff";
@@ -151,6 +152,13 @@ function world(roleId: string) {
   const rooms = allRooms.filter((x) => seat(x).includes(me)).map((x) => { const l = posts.filter((p) => p.room_id === x.id), z = l.at(-1)!; return { ...x, peer: x.kind === "dm" ? seat(x).find((m) => m !== me)! : null, last_body: z.body, last_author: z.author, last_at: z.created_at, last_file: !!z.file_path, last_image: z.is_image, last_deleted: false, unread: Date.now() - +new Date(z.created_at) < 200 * 6e4 && z.author !== me ? 1 : 0 }; }).sort((a, b) => b.last_at.localeCompare(a.last_at));
   const roomIds = new Set(rooms.map((x) => x.id)), reads = reports.filter((x) => (x.part === "work" ? r.see_all || x.author === me || (r.see_company && x.author !== P.ds) : r.can_report || r.see_report ? inShop(x.store_id) : false)), trials = r.see_paid || r.see_design ? [] : lists.filter((l) => inShop(l.store_id));
   const crew = staffWorld({ me, r, own, cos, members, roles, stores, memberStores, memberCompanies, tasks: shown as Task[], at, ago, rnd, poster, HOME, ids: P, boss });
+  const term = (i: string, left: number): Dazong => ({ store: `${stores.find((x) => x.id === S(i))!.name}점`, plan: "유료 1년", from: addDays(T0, left - 364), to: addDays(T0, left), state: "완료", round: "1차수", url: "" });
+  const pay = (agency: string, i: string, what: string, sum: number, d: number | null): AgencyPay => ({ store: i, agency, what, sum, bill: d === null ? "발행요청" : "수취완료", state: d === null ? "미입금" : "입금완료", paid: d === null ? "" : addDays(T0, d) });
+  const sheetLists = [
+    { kind: "dazong", company_id: "jhk", rows: [term("해정집", 26), term("대목", 190), { store: "공감 합정점", plan: "유료 1년", from: "", to: "", state: "미등록", round: "", url: "" }] }, { kind: "dazong", company_id: "schedule", rows: [term("스케줄 합정", 310)] },
+    { kind: "pay", company_id: "jhk", rows: [pay("예시 대행사 A", "해정집", "플레이스 관리 2주", 660000, null), pay("예시 대행사 B", "대목", "먹스타 2팀", 880000, null), pay("예시 대행사 A", "대목", "플레이스 관리 2주", 660000, -8), pay("예시 대행사 C", "우나 용산", "트위터 1회", 330000, -35)] },
+    { kind: "pay", company_id: "schedule", rows: [pay("예시 대행사 A", "스케줄 성수", "플레이스 관리 2주", 770000, -2)] },
+  ].map((x) => ({ ...x, synced_at: ago(20) }));
   const masked = r.side === "store" && !r.can_report;   // 직원·알바는 손님 연락처 없는 예약만
   const tables: Record<string, Any[]> = {
     members, roles, companies, stores: r.side === "store" ? stores.filter((s) => own.includes(s.id)) : stores, member_companies: memberCompanies, member_stores: memberStores,
@@ -165,6 +173,7 @@ function world(roleId: string) {
     my_notes: [["todo", "인쇄소에 견적 전화하기", 0, "15:00:00", true], ["todo", "회의 때 물어볼 것 정리", 1, null, false], ["note", "이번 달에 기억할 것\n- 연말 영업시간 다시 확인\n- 새 메뉴 사진은 창가 자리에서", null, null, true], ["note", "읽어볼 글\n겨울 메뉴 플레이팅 모음", null, null, false]].map(([kind, body, d, at, pinned], i) => ({ id: i + 1, kind, body, pinned, done: false, due: d === null ? null : addDays(T0, d as number), at, updated_at: ago(i * 60) })),
     events: events.filter((e) => e.created_by === me || r.see_all || e.everyone || e.people.includes(me) || e.stores.some((s) => own.includes(s)) || (r.side === "hq" && e.companies.some((c) => cos.includes(c)))) as Any[], voc_posts: r.see_paid || r.see_design ? [] : (vocPosts.filter((v) => inShop(v.store_id)) as Any[]), site_logins: r.side === "hq" ? logins.filter((l) => inShop(l.store_id)) : [],
     shoot_plans: [], finals: [],
+    sheet_lists: sheetLists.filter((x) => r.see_all || members.find((m) => m.id === me)!.is_admin || ((r.see_paid || (x.kind === "dazong" && r.see_company)) && cos.includes(x.company_id))),
     trial_visits: visits.filter((v) => trials.some((l) => l.id === v.list_id)),
     expenses: (r.can_cost || r.can_report ? expenses.filter((e) => (r.side === "store" ? inShop(e.store_id) : cos.includes(e.company_id))) : []) as Any[],
     room_posts: posts.filter((p) => roomIds.has(p.room_id)) as Any[], room_reads: rooms.map((x) => ({ room_id: x.id, read_at: x.unread ? ago(5000) : ago(0), pinned: x.kind === "notice", hidden_at: null })), room_folders: roleId === "marketer" ? [{ id: uid(900), name: "촬영", items: [{ room_id: group }, { room_id: shop(0) }] }] : [],
@@ -182,7 +191,7 @@ function world(roleId: string) {
     trial_summary: () => trials.map((l) => { const v = visits.filter((x) => x.list_id === l.id), n = (s: string) => v.filter((x) => x.state === s).length; return { ...l, booked: v.length, visited: n("done"), posted: Math.max(0, n("done") - 1), noshow: n("noshow"), next_at: v.filter((x) => x.state === "wait" && x.visit_at! > new Date().toISOString()).map((x) => x.visit_at!).sort()[0] ?? null }; }),
     signups_waiting: () => (members.find((x) => x.id === me)!.is_admin || (r.can_staff && own.includes(S("해정집"))) ? [{ user_id: uid(950), name: "도도해", email: "sample@example.com", phone: "01000000000", company_id: "jhk", store_id: HOME, role_id: "staff", title: "", created_at: ago(70) }] : []),
     member_cards: () => members.filter((m) => m.id === me || r.see_all || members.find((x) => x.id === me)!.is_admin || (r.can_invite_store && memberStores.some((s) => s.member_id === m.id && own.includes(s.store_id)))).map((m) => ({ member_id: m.id, email: "sample@example.com", phone: "01000000000", title: "" })),
-    sheet_status: () => ({ key: true, ready: true, trials: ago(20), lists: lists.length, collect: true, boards: ago(35), sales_sheet: true, sales: ago(20) }), my_signup: () => null,
+    sheet_status: () => ({ key: true, ready: true, trials: ago(20), lists: lists.length, collect: true, boards: ago(35), sheets: ["sales", "dazong", "pay"], sales: ago(20), tables: ago(20) }), my_signup: () => null,
     item_notes: () => notes().map(({ who, born, ...n }) => { const l = people(n.kind, n.ref), key = n.kind + n.ref; return { ...n, seen: l.filter((x) => x.seen_at && x.member_id !== who).length, emojis: l.map((x) => x.emoji).filter(Boolean), star: starred.has(key), fresh: who !== me && Date.now() - +new Date(born) < 12 * 36e5 && !opened.has(key) }; }),
     item_people: (p) => people(String(p.p_kind), String(p.p_ref)),
     mark_item: (p) => { opened.add(`${p.p_kind}${p.p_ref}`); return p.p_kind === "task" ? rpc.read_task({ p_task: Number(p.p_ref) }) : null; },

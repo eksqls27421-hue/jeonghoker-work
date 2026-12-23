@@ -169,17 +169,17 @@ alter publication supabase_realtime add table public.shoot_plans;
 
 -- ── 매출 시트: 전 지점 일매출 표를 매출추이로 가져온다. 매장 보고가 있으면 화면은 보고를 먼저 쓰고, 사람이 적은 숫자는 덮지 않는다 ──
 drop function public.trial_setup(text,text,text);
-create function public.trial_setup(p_master text default null,p_bot text default null,p_muk text default null,p_sales text default null) returns jsonb language plpgsql security definer set search_path='' as $$
+create function public.trial_setup(p_master text default null,p_bot text default null,p_muk text default null,p_sales text default null,p_dazong text default null,p_pay text default null) returns jsonb language plpgsql security definer set search_path='' as $$
 declare k text; e record;
 begin
   if not private.is_admin() then raise exception '관리자만 연결할 수 있어요' using errcode='42501'; end if;
-  for e in select * from (values('trial_master',p_master),('trial_bot',p_bot),('trial_muk',p_muk),('sales_sheet',p_sales)) x(key,v) where coalesce(v,'')<>'' loop
+  for e in select * from (values('trial_master',p_master),('trial_bot',p_bot),('trial_muk',p_muk),('sales_sheet',p_sales),('dazong_sheet',p_dazong),('pay_sheet',p_pay)) x(key,v) where coalesce(v,'')<>'' loop
     insert into private.settings values(e.key,e.v) on conflict(key) do update set value=excluded.value;
   end loop;
   if (select count(*) from private.settings where key in ('trial_master','trial_bot'))<2 then return jsonb_build_object('need',true); end if;
   k := private.new_code()||private.new_code();
   insert into private.settings values('trial_key',private.hash(k)),('trial_owner',auth.uid()::text) on conflict(key) do update set value=excluded.value;
-  return (select jsonb_build_object('key',k,'master',coalesce(max(value) filter (where key='trial_master'),''),'bot',coalesce(max(value) filter (where key='trial_bot'),''),'muk',coalesce(max(value) filter (where key='trial_muk'),''),'sales',coalesce(max(value) filter (where key='sales_sheet'),'')) from private.settings);
+  return (select jsonb_build_object('key',k,'master',coalesce(max(value) filter (where key='trial_master'),''),'bot',coalesce(max(value) filter (where key='trial_bot'),''),'muk',coalesce(max(value) filter (where key='trial_muk'),''),'sales',coalesce(max(value) filter (where key='sales_sheet'),''),'dazong',coalesce(max(value) filter (where key='dazong_sheet'),''),'pay',coalesce(max(value) filter (where key='pay_sheet'),'')) from private.settings);
 end $$;
 -- 한 건 = {store, day, sales}. 바뀐 것만 고친다. 빈칸과 휴점은 보내지 않는다
 create function public.push_sales(p_key text,p_items jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
@@ -200,8 +200,35 @@ begin
   insert into private.settings values('sales_at',now()::text) on conflict(key) do update set value=excluded.value;
   return jsonb_build_object('saved',n,'bad',to_jsonb(bad));
 end $$;
+-- 따종 입점 기간(dazong)과 대행사 입금현황(pay)은 표째로 회사마다 한 줄. 입금은 대표·팀장·담당 경리·관리자만, 따종은 담당 마케터도
+create table public.sheet_lists(kind text not null check (kind in ('dazong','pay')), company_id text not null references public.companies, rows jsonb not null check (jsonb_typeof(rows)='array'), synced_at timestamptz not null default now(), primary key(kind,company_id));
+alter table public.sheet_lists enable row level security;
+revoke all on public.sheet_lists from anon, authenticated; grant select on public.sheet_lists to authenticated;
+create policy r on public.sheet_lists for select to authenticated using ((select private.is_admin()) or exists(select 1 from private.me() m where (m.r).see_all
+  or (((m.r).see_paid or (kind='dazong' and (m.r).see_company)) and exists(select 1 from public.member_companies c where c.member_id=m.id and c.company_id=sheet_lists.company_id))));
+-- 줄마다 매장 이름(store)으로 회사를 찾고, 없는 이름이면 보낸 쪽이 적은 회사(co), 그것도 없으면 위펀
+create function public.push_tables(p_key text,p_kind text,p_rows jsonb) returns int language plpgsql security definer set search_path='' as $$
+declare n int; v_today date := (now() at time zone 'Asia/Seoul')::date; e record;
+begin
+  if private.hash(coalesce(p_key,'')) is distinct from (select value from private.settings where key='trial_key') then raise exception '연결 열쇠가 맞지 않아요' using errcode='42501'; end if;
+  if p_kind not in ('dazong','pay') or jsonb_typeof(p_rows) is distinct from 'array' or jsonb_array_length(p_rows) not between 1 and 5000 or pg_column_size(p_rows)>3000000 then raise exception '내용이 비었거나 너무 커요'; end if;
+  create temp table if not exists tab(co text,x jsonb,i bigint) on commit drop; truncate pg_temp.tab;
+  insert into pg_temp.tab select coalesce((select s.company_id from public.stores s where starts_with(replace(t.x->>'store',' ',''),replace(s.name,' ','')) order by char_length(s.name) desc limit 1),(select id from public.companies where id=t.x->>'co'),'wefun'),t.x-'co',t.i from jsonb_array_elements(p_rows) with ordinality t(x,i);
+  insert into public.sheet_lists as l select p_kind,co,jsonb_agg(x order by i),now() from pg_temp.tab group by co on conflict(kind,company_id) do update set rows=excluded.rows,synced_at=now();
+  delete from public.sheet_lists where kind=p_kind and company_id not in (select co from pg_temp.tab);
+  select count(*) into n from pg_temp.tab;
+  -- 따종 입점이 30일, 7일 남으면 한 번씩 알린다
+  if p_kind='dazong' and extract(hour from now() at time zone 'Asia/Seoul')>=9 and coalesce((select value from private.settings where key='dazong_day'),'')<>v_today::text then
+    insert into private.settings values('dazong_day',v_today::text) on conflict(key) do update set value=excluded.value;
+    for e in select co,x->>'store' name,x->>'to' til,(x->>'to')::date-v_today d from pg_temp.tab where x->>'to' ~ '^\d{4}-\d{2}-\d{2}$' and (x->>'to')::date-v_today in (30,7) loop
+      perform private.notify((select coalesce(array_agg(m.id),'{}') from public.members m join public.roles r on r.id=m.role_id where m.active and (r.see_all or (r.see_company and exists(select 1 from public.member_companies c where c.member_id=m.id and c.company_id=e.co)))),
+        e.name||' 따종 입점 '||e.d||'일 남음',e.til||'에 끝나요. 이어갈지 정해 주세요','calendar/trials');
+    end loop;
+  end if;
+  return n;
+end $$;
 create or replace function public.sheet_status() returns jsonb language sql stable security definer set search_path='' as $$
 select case when private.is_admin() then jsonb_build_object('key',exists(select 1 from private.settings where key='trial_key'),'ready',(select count(*) from private.settings where key in ('trial_master','trial_bot'))=2,
   'trials',(select max(synced_at) from public.trial_lists),'lists',(select count(*) from public.trial_lists where active),'collect',exists(select 1 from private.settings where key='collect_key'),'boards',(select value from private.settings where key='collect_at'),
-  'sales_sheet',exists(select 1 from private.settings where key='sales_sheet'),'sales',(select value from private.settings where key='sales_at')) end $$;
-revoke execute on function public.trial_setup, public.push_sales from public, anon, authenticated; grant execute on function public.trial_setup to authenticated; grant execute on function public.push_sales to anon;
+  'sheets',(select coalesce(jsonb_agg(split_part(key,'_',1)),'[]') from private.settings where key in ('sales_sheet','dazong_sheet','pay_sheet')),'tables',(select max(synced_at) from public.sheet_lists),'sales',(select value from private.settings where key='sales_at')) end $$;
+revoke execute on function public.trial_setup, public.push_sales, public.push_tables from public, anon, authenticated; grant execute on function public.trial_setup to authenticated; grant execute on function public.push_sales, public.push_tables to anon;

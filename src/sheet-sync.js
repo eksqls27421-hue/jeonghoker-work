@@ -1,10 +1,10 @@
 /**
- * 먹스타·체험단·매출 시트 → 정호커 업무 어플
- * 시트는 읽기만 하고 고치지 않아요. 예산과 비용 칸은 보내지 않아요.
+ * 먹스타·체험단·매출·따종·입금현황 시트 → 정호커 업무 어플
+ * 시트는 읽기만 하고 고치지 않아요. 체험단 예산과 비용, 비고에 적힌 입금 메모는 보내지 않아요.
  * 처음 한 번: 위쪽 함수 목록에서 start를 고르고 실행 → 권한 허용. 그 뒤로는 30분마다 저절로 돌아요.
  * 그만하려면: stop을 실행해요.
  */
-const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__", MUK = "__MUK__", SALES = "__SALES__";
+const APP = "__APP__", APP_KEY = "__APP_KEY__", SECRET = "__SECRET__", MASTER = "__MASTER__", BOT = "__BOT__", MUK = "__MUK__", SALES = "__SALES__", DAZONG = "__DAZONG__", PAY = "__PAY__";
 const TZ = "Asia/Seoul";
 
 function start() {
@@ -23,6 +23,11 @@ function sync() {
 
 function send() {
   if (SALES) try { sendSales(new Date()); } catch (e) { console.warn("매출: " + e.message); }
+  if (DAZONG) try { call("push_tables", { p_kind: "dazong", p_rows: readDazong(SpreadsheetApp.openById(DAZONG).getSheetByName("작업 기간").getDataRange().getDisplayValues()) }); } catch (e) { console.warn("따종: " + e.message); }
+  if (PAY) try {
+    const file = SpreadsheetApp.openById(PAY), rows = [["스케줄 대행사 입금현황", "schedule"], ["정호커 대행사 입금현황", "jhk"]].flatMap(([tab, co]) => readPay(file.getSheetByName(tab).getDataRange().getDisplayValues(), co));
+    call("push_tables", { p_kind: "pay", p_rows: rows });
+  } catch (e) { console.warn("입금현황: " + e.message); }
   sendTrials();
 }
 function call(name, body) {
@@ -51,6 +56,18 @@ function readSales(v) {
   }
   return out;
 }
+
+/** 제목 줄을 찾아 줄마다 {제목: 내용}으로 */
+function table(v, ...must) {
+  const head = v.findIndex((r) => must.every((w) => r.some((x) => squash(x) === w)));
+  if (head < 0) throw new Error("제목 줄을 찾지 못했어요");
+  const h = v[head].map(squash);
+  return v.slice(head + 1).map((r) => (w) => String(r[h.indexOf(w)] ?? "").trim());
+}
+const isoDay = (s) => { const m = String(s).match(/(\d{2,4})\s*[.\-\/]\s*(\d{1,2})\s*[.\-\/]\s*(\d{1,2})/); return m ? (m[1].length === 2 ? "20" + m[1] : m[1]) + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0") : ""; };
+const readDazong = (v) => table(v, "매장", "입점종료일").filter((g) => g("매장")).map((g) => ({ store: g("매장"), plan: g("상품"), from: isoDay(g("입점일")), to: isoDay(g("입점종료일")), state: g("등록여부"), round: g("차수"), url: (g("링크").match(/^https:\/\/[^\s?]+/) || [""])[0] }));
+/** 입금현황: 금액은 합계만. 비고는 계좌가 적힐 수 있어 보내지 않는다 */
+const readPay = (v, co) => table(v, "대행사명", "입금상태").filter((g) => g("대행사명") && g("합계")).map((g) => ({ co, store: g("지점"), agency: g("대행사명"), what: g("작업내용").slice(0, 300), sum: +g("합계").replace(/[^\d-]/g, "") || 0, bill: g("세금계산서"), state: g("입금상태") || "미입금", paid: isoDay(g("입금일")) }));
 
 function sendTrials() {
   const props = PropertiesService.getScriptProperties(), ended = [], lists = readMaster();
