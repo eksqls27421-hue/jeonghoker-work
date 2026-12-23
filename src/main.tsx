@@ -7,6 +7,7 @@ import { Join, Login } from "./pages/Login";
 import { Calendar, Design } from "./pages/More";
 import { People } from "./pages/People";
 import { Reports } from "./pages/Reports";
+import { Shops } from "./pages/Shops";
 import { Chat } from "./pages/Rooms";
 import { Spend } from "./pages/Spend";
 import { Tasks } from "./pages/Tasks";
@@ -64,7 +65,7 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   if (!app) return <div className="login"><div><h1>쓸 수 없는 계정이에요</h1><p>이용이 정지됐거나 아직 초대되지 않았어요. 본사 관리자에게 물어봐 주세요.</p><button onClick={() => void signOut()}>로그아웃</button></div></div>;
   const r = app.role, cos = r.side === "hq" ? myCompanies(app) : [], unread = tasks.reduce((n, t) => n + t.unread, 0) + rooms.reduce((n, x) => n + (x.muted ? 0 : x.unread), 0), stuck = r.see_paid ? waiting.filter((w) => w.status === 0 && inCo(app, w.company_id)).length : waiting.filter((w) => w.status === 2 && w.created_by === app.me.id).length;
   // 휴대폰에서는 앞의 네 개가 아래에 보이고 나머지는 ‘더보기’에 들어간다
-  const nav = [["", "오늘"], ["chat", "대화"], r.see_design && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
+  const nav = [["", "오늘"], ["chat", "대화"], r.see_design && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.see_all || r.see_company || (r.side === "store" && r.chat_st)) && ["shops", "지점"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && ["design", "디자인"], !r.see_paid && ["calendar", "일정"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_invite_store) && ["people", "직원"]].filter(Boolean) as [string, string][];
   const want = page === "spend" ? "pay" : page, at = nav.some(([k]) => k === want) ? want : "", cur = tasks.find((t) => t.id === openId);
   return (
     <AppCtx.Provider value={app}>
@@ -75,7 +76,7 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
             const n = c.id ? tasks.filter((t) => t.company_id === c.id && t.unread > 0).length : 0;
             return <button key={c.id} aria-pressed={app.co === c.id} onClick={() => setCo(c.id)}>{c.name}{n > 0 && <em className="count" aria-label={`새 대화 있는 업무 ${n}건`}>{n}</em>}</button>;
           })}</div>}
-          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : <People />}
+          {at === "" ? <Home /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : <People />}
           <p className="mobileme">{app.me.name} · {r.name} <button onClick={() => void signOut()}>로그아웃</button></p></main>
       </div>
       {cur && !form && <TaskSheet key={cur.id} t={cur} onClose={() => setOpenId(null)} onEdit={(d) => setForm({ t: cur, d })} />}

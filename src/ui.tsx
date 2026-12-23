@@ -22,7 +22,7 @@ export function Fold({ title, sum, open: init = false, children }: { title: stri
   const [open, set] = useState(init);
   return (
     <section className={"fold" + (open ? " on" : "")}>
-      <button aria-expanded={open} onClick={() => set(!open)}><b>{title}</b><span>{sum}</span><i aria-hidden="true" /></button>
+      <button type="button" aria-expanded={open} onClick={() => set(!open)}><b>{title}</b><span>{sum}</span><i aria-hidden="true" /></button>
       {open && <div className="foldin">{children}</div>}
     </section>
   );

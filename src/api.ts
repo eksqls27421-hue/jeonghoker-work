@@ -264,3 +264,9 @@ export function watch(onChange: (t: Topic) => void, onBack: () => void) {
   document.addEventListener("visibilitychange", back);
   return () => { timers.forEach(clearTimeout); document.removeEventListener("visibilitychange", back); void db.removeChannel(ch); };
 }
+
+// ── 지점 현황: 예약·리뷰·본사가 적은 매출·날씨 ─────────────────
+export type BoardKind = "book" | "voc" | "sales" | "weather";
+export type Board<T = Record<string, unknown>> = { store_id: string | null; day: string; kind: BoardKind; data: T; updated_by: string; updated_at: string };
+export const loadBoards = async (days: string[], kinds: BoardKind[]) => ok(await db.from("boards").select("store_id,day,kind,data,updated_by,updated_at").in("day", days).in("kind", kinds)) as Board[];
+export async function saveBoard(p_store: string | null, p_day: string, p_kind: BoardKind, p_data: object) { ok(await db.rpc("save_board", { p_store, p_day, p_kind, p_data })); }

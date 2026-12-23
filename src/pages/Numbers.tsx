@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { findReport, loadNumbers, saveReport, type Numbers, type ReportDetail } from "../api";
+import { findReport, loadBoards, loadNumbers, saveReport, type Board, type Numbers, type ReportDetail } from "../api";
 import { addDays, APPS, BOOKS, dayKey, fmtDay, hm, KIND, man, nameOf, NUMBERS, place, today, useApp, VIA, won } from "../lib";
+import { heads, srcSum, type Book as Booked } from "../boards";
 import { Sheet, TaskRow } from "../ui";
 
 type Store = { id: string; name: string; company_id: string };
@@ -39,15 +40,15 @@ export function Bookings({ d, b }: { d: ReportDetail; b: Book }) {
 
 /** 고른 날의 매출·예약·촬영. 매장 보고에 적은 숫자를 모아 보여준다 */
 export function Overview({ day, stores, n, onQuick }: { day: string; stores: Store[]; n: number; onQuick?: (store: string) => void }) {
-  const a = useApp(), [rows, setRows] = useState<Numbers[]>(), [bad, setBad] = useState(false), [kind, setKind] = useState(""), hq = a.role.side === "hq", now = today();
-  useEffect(() => { let on = true; loadNumbers([day, addDays(day, -1)]).then((x) => { if (on) { setRows(x); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [day, a.tick.reports, n]);
+  const a = useApp(), [rows, setRows] = useState<Numbers[]>(), [boards, setBoards] = useState<Board[]>([]), [bad, setBad] = useState(false), [kind, setKind] = useState(""), hq = a.role.side === "hq", now = today();
+  useEffect(() => { let on = true; Promise.all([loadNumbers([day, addDays(day, -1)]), loadBoards([day, addDays(day, -1)], ["sales", "book"])]).then(([x, b]) => { if (on) { setBoards(b); setRows(x); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [day, a.tick.reports, n]);
   if (bad) return <p className="alert" role="alert">숫자를 불러오지 못했어요. 잠시 뒤 다시 열어주세요.</p>;
   if (!rows) return <p className="empty">불러오는 중</p>;
-  const at = (s: string, d: string) => rows.find((x) => x.store_id === s && x.day === d), cut = (s: string, d: string) => { const x = at(s, d); return x ? { ...splitSales(x.sales, x.detail), id: x.id, wip: x.sales === null, teams: x.teams } : null; };
+  const on = (s: string, d: string, k: string) => boards.find((x) => x.store_id === s && x.day === d && x.kind === k), at = (s: string, d: string) => rows.find((x) => x.store_id === s && x.day === d), cut = (s: string, d: string) => { const x = at(s, d); if (x && splitSales(x.sales, x.detail).total !== null) return { ...splitSales(x.sales, x.detail), id: x.id, wip: x.sales === null }; const h = on(s, d, "sales")?.data.sales; return typeof h === "number" ? { pos: null, delivery: null, total: h, apps: "", id: 0, wip: false } : null; };
   // 오늘 매출은 밤에 올라온다: 아직 하나도 없으면 어제 것을 보여준다
   const any = (d: string) => stores.some((s) => cut(s.id, d)?.total != null), prev = addDays(day, -1), sday = hq && day === now && !any(day) && any(prev) ? prev : day;
   const sales = stores.map((s) => ({ s, c: cut(s.id, sday) })), tot = (f: "pos" | "delivery" | "total") => sales.reduce((t, x) => t + (x.c?.[f] ?? 0), 0);
-  const book = (s: string) => { const x = at(s, day); if (x && num(x.detail.bookToday) !== null) return { d: x.detail, b: BOOKS[0], old: false }; const y = at(s, prev); return y && num(y.detail.bookNext) !== null ? { d: y.detail, b: BOOKS[1], old: true } : null; };
+  const book = (s: string) => { const x = at(s, day); if (x && num(x.detail.bookToday) !== null) return { d: x.detail, b: BOOKS[0], old: false }; const l = (on(s, day, "book")?.data as unknown as Booked | undefined)?.rows; if (l) return { d: { bookToday: l.length, bookTodayPeople: heads(l), ...Object.fromEntries(srcSum(l).map((v) => ["t_" + v.k, v.n])) } as ReportDetail, b: BOOKS[0], old: false }; const y = at(s, prev); return y && num(y.detail.bookNext) !== null ? { d: y.detail, b: BOOKS[1], old: true } : null; };
   const books = stores.map((s) => ({ s, k: book(s.id) })), bsum = (k: string) => books.reduce((t, x) => t + (x.k ? num(x.k.d[k === "sum" ? x.k.b.sum : k === "people" ? x.k.b.people : x.k.b.pre + k]) ?? 0 : 0), 0), via = VIA.filter(([k]) => bsum(k) > 0);
   const end = addDays(day, 7), ids = new Set(stores.map((s) => s.id)), shoots = a.tasks.filter((t) => t.visit_at && ["influencer", "trial", "content"].includes(t.kind) && (!kind || t.kind === kind) && dayKey(t.visit_at) >= day && dayKey(t.visit_at) < end && (!t.store_id || ids.has(t.store_id))).sort((x, y) => x.visit_at!.localeCompare(y.visit_at!));
   const first = shoots.filter((t) => dayKey(t.visit_at!) === day), money = (v: number | null | undefined) => (v == null ? <span className="soft">-</span> : hq ? man(v) : won(v)), days = [...new Set(shoots.map((t) => dayKey(t.visit_at!)))];
@@ -57,7 +58,7 @@ export function Overview({ day, stores, n, onQuick }: { day: string; stores: Sto
       <div className="tile peach"><span>{fmtDay(day)} 촬영</span><strong className="mid">{first.length}건</strong><small>{first.map((t) => `${hm(t.visit_at!)} ${place(a, t)}`).join(", ") || "예정된 촬영이 없어요"}</small></div></div>}
     <section className="panel"><div className="secthead"><h2>매출 <small className="off">{fmtDay(sday)}{sday !== day && " · 오늘 것은 아직이에요"}</small></h2>{onQuick && stores.map((s) => <button key={s.id} onClick={() => onQuick(s.id)}>{stores.length > 1 ? `${s.name} ` : ""}숫자 적기</button>)}</div>
       <table className="sheetlike"><thead><tr><th>매장</th><th>포스</th><th>배달</th><th>합계</th></tr></thead>
-        <tbody>{sales.map(({ s, c }) => <tr key={s.id}><td>{c ? <button className="link" onClick={() => { location.hash = `#/reports/${c.id}`; }}>{s.name}</button> : s.name}{c?.wip && c.total !== null && <small>집계 중</small>}{c?.apps && <small>{c.apps}</small>}</td><td>{money(c?.pos)}</td><td>{money(c?.delivery)}</td><td><b>{money(c?.total)}</b></td></tr>)}</tbody>
+        <tbody>{sales.map(({ s, c }) => <tr key={s.id}><td>{c?.id ? <button className="link" onClick={() => { location.hash = `#/reports/${c.id}`; }}>{s.name}</button> : s.name}{c?.wip && c.total !== null && <small>집계 중</small>}{c?.id === 0 && <small>본사가 적은 총매출</small>}{c?.apps && <small>{c.apps}</small>}</td><td>{money(c?.pos)}</td><td>{money(c?.delivery)}</td><td><b>{money(c?.total)}</b></td></tr>)}</tbody>
         {stores.length > 1 && <tfoot><tr><td>합계</td><td>{money(tot("pos"))}</td><td>{money(tot("delivery"))}</td><td>{money(tot("total"))}</td></tr></tfoot>}</table></section>
     <section className="panel"><h2>예약 <small className="off">{fmtDay(day)}</small></h2>
       {books.some((x) => x.k) ? <div className="list">{books.filter((x) => x.k || !hq).map(({ s, k }) => <div key={s.id} className="row still"><span className="rowt"><b>{s.name}</b>{k ? <Bookings d={k.d} b={k.b} /> : <small>아직 안 적었어요</small>}</span>{k?.old && <small className="at">전날 보고 기준</small>}</div>)}</div> : <p className="empty">적어둔 예약이 없어요. 매장에서 ‘숫자 적기’나 홀 보고에 예약을 적으면 여기에 모여요.</p>}
