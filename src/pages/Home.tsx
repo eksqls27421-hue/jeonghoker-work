@@ -5,6 +5,7 @@ import { fmtDay, homeDay, inCo, manages, myCompanies, roomName, storeCo, today, 
 import { Alerts } from "./Alerts";
 import { usePlan, type Item } from "../plan";
 import { PlanRow } from "./Calendar";
+import { PunchCard, punches } from "./Clock";
 import { ShopToday } from "./ShopToday";
 import { BossTiles, StoreTodos } from "./Boss";
 import { InstallCard } from "./Install";
@@ -55,6 +56,7 @@ export function Home() {
   const [sel, setSel] = useState<string | null>(null), cur = tiles.find((t) => t.id === sel);
   return (
     <Page title={`${a.me.name}님, 안녕하세요`} action={<div className="btns">{r.side === "hq" && <OrderButton />}{!r.see_paid && <ShootAsk />}{r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}</div>}>
+      {punches(a) && <PunchCard />}
       <First />
       {r.side === "store" && <ShopToday />}
       <InstallCard />

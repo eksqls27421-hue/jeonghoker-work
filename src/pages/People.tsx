@@ -1,32 +1,43 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Links } from "./Links";
-import { approve, db, invite, loadCards, reject, resetCode, setActive, updateMember, type Card, type Member, type Signup } from "../api";
-import { fmtTime, telText, useApp } from "../lib";
+import { approve, db, invite, loadCards, reject, resetCode, say, setActive, updateMember, type Card, type Member, type Signup } from "../api";
+import { loadPrivate, loadStaff, type Staff } from "../apiStaff";
+import { Excel } from "../excel";
+import { fmtTime, telText, today, useApp } from "../lib";
 import { Fold, Page, Sheet } from "../ui";
+import { dayText, restOf, since, StaffCard } from "./Staff";
 
 export function People({ arg }: { arg?: string }) {
   useEffect(() => { if (arg === "links") document.getElementById("links")?.scrollIntoView(); }, [arg]);
-  const a = useApp(), [edit, setEdit] = useState<Member | "new" | null>(null), [code, setCode] = useState<{ name: string; code: string; reset?: boolean }>(), [ask, setAsk] = useState<Signup>(), [cards, setCards] = useState<Card[]>([]);
+  const a = useApp(), [edit, setEdit] = useState<Member | "new" | null>(null), [code, setCode] = useState<{ name: string; code: string; reset?: boolean }>(), [ask, setAsk] = useState<Signup>(), [cards, setCards] = useState<Card[]>([]), [staff, setStaff] = useState<Staff[]>([]), [bad, setBad] = useState(""), beat = a.tick.notes;
+  const again = useCallback(() => loadStaff().then((l) => { setStaff(l); setBad(""); }, (e) => setBad(say(e))), []); useEffect(() => { void again(); }, [again, a.members, beat]);
   useEffect(() => { let on = true; loadCards().then((c) => on && setCards(c), () => { /* 연락처 없이도 직원 목록은 보인다 */ }); return () => { on = false; }; }, [a.members]);
   const role = (m: Member) => a.roles.find((r) => r.id === m.role_id)!, storesOf = (id: string) => a.memberStores.filter((x) => x.member_id === id).map((x) => x.store_id), cosOf = (id: string) => a.memberCompanies.filter((x) => x.member_id === id).map((x) => x.company_id);
-  const mayEdit = (m: Member) => m.id !== a.me.id && (a.me.is_admin || (role(m).side === "store" && role(m).rank > a.role.rank));
-  const row = (m: Member) => { const c = cards.find((x) => x.member_id === m.id); return (
-    <Fold key={m.id} title={m.name} sum={`${role(m).name}${c?.title ? ` (${c.title})` : ""}${m.is_admin ? " · 계정 관리자" : ""}${role(m).side === "hq" && cosOf(m.id).length ? " · " + cosOf(m.id).map((c) => a.companies.find((x) => x.id === c)?.name).join(", ") : ""}${m.active ? "" : " · 이용 정지"}`}>
+  const mayEdit = (m: Member) => m.id !== a.me.id && (a.me.is_admin || (a.role.can_staff && role(m).side === "store" && role(m).rank > a.role.rank));
+  const left = (s?: Staff) => !!s?.left_on && s.left_on <= today(), brief = (s?: Staff) => { if (!s) return ""; const r = restOf(s); return [left(s) ? "퇴사" : since(s.hired), !left(s) && r !== null && s.mode !== "none" && (s.hired || s.mode === "fix") && `휴가 ${dayText(r)} 남음`].filter(Boolean).map((x) => ` · ${x}`).join(""); };
+  const row = (m: Member) => { const c = cards.find((x) => x.member_id === m.id), s = staff.find((x) => x.member_id === m.id); return (
+    <Fold key={m.id} title={m.name} sum={`${role(m).name}${c?.title ? ` (${c.title})` : ""}${m.is_admin ? " · 계정 관리자" : ""}${role(m).side === "hq" && cosOf(m.id).length ? " · " + cosOf(m.id).map((c) => a.companies.find((x) => x.id === c)?.name).join(", ") : ""}${m.active || left(s) ? "" : " · 이용 정지"}${brief(s)}`}>
       {c && (c.phone || c.email) && <p className="contact">{c.phone && <a href={`tel:${c.phone}`}>{telText(c.phone)}</a>}{c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}</p>}
+      {s && <StaffCard m={m} s={s} again={() => void again()} />}
       {mayEdit(m) ? <div className="btns">{a.me.is_admin && <button onClick={() => setEdit(m)}>역할·담당 바꾸기</button>}
         <button onClick={() => a.run(async () => setCode({ name: m.name, code: await resetCode(m.id), reset: true }))}>비밀번호 재설정 코드</button>
-        <button onClick={() => a.run(() => setActive(m.id, !m.active), m.active ? "이용을 정지했어요." : "다시 쓸 수 있어요.")}>{m.active ? "이용 정지" : "이용 정지 풀기"}</button></div> : <p className="hint">{m.id === a.me.id ? "내 계정이에요." : "바꿀 권한이 없어요."}</p>}
+        <button onClick={() => a.run(() => setActive(m.id, !m.active), m.active ? "이용을 정지했어요." : "다시 쓸 수 있어요.")}>{m.active ? "이용 정지" : "이용 정지 풀기"}</button></div> : m.id === a.me.id && <p className="hint">내 계정이에요. 내 개인정보와 서류는 <a href="#/settings">설정</a>에 있어요.</p>}
     </Fold>); };
   const hq = a.members.filter((m) => role(m).side === "hq");
+  // 경리는 맡은 회사의 매장만 본다
+  const shops = a.stores.filter((s) => s.active && (a.role.see_all || a.me.is_admin || (a.role.side === "store" ? a.memberStores.some((x) => x.member_id === a.me.id && x.store_id === s.id) : cosOf(a.me.id).includes(s.company_id)))), gone = staff.filter((s) => s.may_private && s.docs?.length && s.left_on && s.left_on <= today());
+  const xrows = () => a.members.flatMap((m) => { const s = staff.find((x) => x.member_id === m.id), c = cards.find((x) => x.member_id === m.id), at = role(m).side === "store" ? storesOf(m.id).map((x) => a.stores.find((y) => y.id === x)?.name).join(", ") : "본사", rest = s ? restOf(s) : null; return s ? [{ id: m.id, name: m.name, sub: `${at} · ${role(m).name}`, cells: [at, m.name, role(m).name, c?.title ?? "", c?.phone ? telText(c.phone) : "", c?.email ?? "", s.hired ?? "", since(s.hired, left(s) ? s.left_on! : today()), s.left_on ?? "", s.used === null || s.mode === "none" ? null : s.total, s.used, s.mode === "none" ? null : rest] }] : []; });
   return (
-    <Page title="직원" action={<button className="main" onClick={() => setEdit("new")}>직원 초대</button>}>
+    <Page title="직원" action={<div className="btns">{staff.length > 0 && <Excel name="직원" cols={["소속", "이름", "직급", "직함", "연락처", "이메일", "입사일", "근속", "퇴사일", "휴가 개수", "쓴 휴가", "남은 휴가"]} rows={xrows} extra={staff.some((s) => s.may_private) ? { label: "개인정보도 넣기", hint: "주소, 생년월일, 계좌. 누가 언제 받았는지 기록이 남아요.", cols: ["주소", "생년월일", "은행", "계좌번호", "예금주"], load: async (ids) => new Map((await loadPrivate(ids.filter((x) => staff.find((s) => s.member_id === x)?.may_private), true)).map((p) => [p.member_id, [p.address, p.birth ?? "", p.bank, p.account, p.holder]])) } : undefined} />}{(a.me.is_admin || a.role.can_staff) && <button className="main" onClick={() => setEdit("new")}>직원 초대</button>}</div>}>
+      {bad && <p className="alert" role="alert">{bad} <button onClick={() => void again()}>다시 시도</button></p>}
+      {gone.length > 0 && <section className="panel"><h2>퇴사한 직원의 서류 {gone.length}명</h2><p className="hint">보관 기간이 지난 서류는 지워주세요. 저절로 지워지지 않아요.</p>{gone.map((s) => a.members.filter((m) => m.id === s.member_id).map(row))}</section>}
       {a.signups.length > 0 && <section className="panel"><h2>가입 신청 {a.signups.length}명</h2>{a.signups.map((s) => <Fold key={s.user_id} title={s.name} sum={`${a.stores.find((x) => x.id === s.store_id)?.name ?? `${a.companies.find((x) => x.id === s.company_id)?.name} 본사`} · ${a.roles.find((x) => x.id === s.role_id)?.name}${s.title ? ` (${s.title})` : ""}`}>
         <p className="contact"><a href={`tel:${s.phone}`}>{telText(s.phone)}</a><span>{s.email}</span></p><p className="hint">{fmtTime(s.created_at)} 신청. 아는 사람이 맞는지 확인한 뒤 승인해 주세요. 거절하면 신청이 지워지고, 다시 신청할 수 있어요.</p>
         <div className="btns"><button className="main" onClick={() => setAsk(s)}>확인하고 승인</button><button onClick={() => a.run(() => reject(s.user_id), "신청을 거절했어요.")}>거절</button></div></Fold>)}</section>}
       {a.role.side === "hq" && <section className="panel"><h2>본사 {hq.length}명</h2>{hq.map(row)}</section>}
-      <section className="panel"><h2>매장</h2>{a.stores.filter((s) => s.active).map((s) => {
+      <section className="panel"><h2>매장</h2>{shops.map((s) => {
         const l = a.members.filter((m) => storesOf(m.id).includes(s.id)).sort((x, y) => role(x).rank - role(y).rank);
-        return <Fold key={s.id} title={s.name} sum={l.length ? `${l.length}명` : "아직 없음"}>{l.length ? l.map(row) : <p className="empty">위의 ‘직원 초대’로 초대하거나, 가입 신청을 기다려 주세요.</p>}</Fold>;
+        return <Fold key={s.id} title={s.name} sum={l.length ? `${l.length}명` : "아직 없음"}>{l.length ? l.map(row) : <p className="empty">아직 가입한 직원이 없어요.</p>}</Fold>;
       })}</section>
       {a.me.is_admin && <><AddStore /><div id="links"><Links /></div></>}
       {ask && <Form key={ask.user_id} m={null} ask={ask} onClose={() => setAsk(undefined)} onCode={() => {}} stores={ask.store_id ? [ask.store_id] : []} cos={ask.store_id ? [] : [ask.company_id]} />}

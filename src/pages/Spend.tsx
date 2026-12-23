@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { loadExpense, loadExpenses, removeExpense, saveExpense, settle, type Expense } from "../api";
 import { fmtDay, fmtTime, inCo, mayPay, myCompanies, nameOf, PAY_BY, SPEND_KIND, SPEND_PART, SPEND_STATUS, today, useApp, won, writeDay } from "../lib";
+import { Excel } from "../excel";
 import { Attach, Files, Fold, Page, Sheet } from "../ui";
 import { TaskCosts } from "./More";
 
@@ -17,7 +18,7 @@ export function Spend({ spendId }: { spendId?: string }) {
     <Page title={both ? "정산" : "지출"} action={<button className="main" onClick={() => setForm("new")}>지출 올리기</button>}>
       {both && <div className="chips" role="group" aria-label="정산 종류"><button aria-pressed={tab === "spend"} onClick={() => setTab("spend")}>지출결의</button><button aria-pressed={tab === "task"} onClick={() => setTab("task")}>업무 비용</button></div>}
       {tab === "task" ? <TaskCosts /> : <>
-        <div className="monthbar"><button onClick={() => setMonth(shift(month, -1))}>이전 달</button><b>{+month.slice(5)}월 {sum(now)}</b><button disabled={month >= today().slice(0, 7)} onClick={() => setMonth(shift(month, 1))}>다음 달</button></div>
+        <div className="monthbar"><button onClick={() => setMonth(shift(month, -1))}>이전 달</button><b>{+month.slice(5)}월 {sum(now)}</b><button disabled={month >= today().slice(0, 7)} onClick={() => setMonth(shift(month, 1))}>다음 달</button>{l.length > 0 && <Excel key={month} name={`지출 ${month}`} cols={["날짜", "어디", "부서", "종류", "받는 곳", "내용", "금액", "결제", "상태", "입금 계좌", "올린 사람", "입금한 때"]} rows={() => l.map((e) => ({ id: String(e.id), name: `${e.payee} ${won(e.amount)}`, sub: `${spot(e)} · ${SPEND_KIND[e.category]} · ${fmtDay(e.day)}`, cells: [e.day, spot(e), SPEND_PART[e.part], SPEND_KIND[e.category], e.payee, e.memo, e.amount, PAY_BY[e.pay_by], e.pay_by === "transfer" ? SPEND_STATUS[e.status] : "", e.account, nameOf(a, e.created_by), e.paid_at ? fmtTime(e.paid_at) : ""] }))} />}</div>
         {bad && <p className="alert" role="alert">지출을 불러오지 못했어요. <button onClick={again}>다시 시도</button></p>}
         {!all && !bad ? <p className="empty">불러오는 중</p> : groups.map(([name, x, open]) => <Fold key={name} title={name} sum={x.length ? `${x.length}건 · ${sum(x)}` : "없음"} open={open && x.length > 0}>
           {x.map((e) => <button key={e.id} className="row" onClick={() => { location.hash = `#/spend/${e.id}`; }}><span className="rowt"><b>{e.payee}</b><small>{spot(e)} · {SPEND_PART[e.part]} · {SPEND_KIND[e.category]} · {fmtDay(e.day)}</small></span><strong className="amt">{won(e.amount)}</strong></button>)}{!x.length && <p className="empty">해당하는 지출이 없어요.</p>}</Fold>)}

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { db, loadApprovals, loadBase, loadChanges, loadDay, loadNotes, loadRooms, loadSignups, loadTasks, loadWaiting, say, watch, type Approval, type Base, type Detail, type Note, type ReportRow, type Room, type Signup, type Task, type Topic, type Waiting } from "./api";
 import { DEMO, DEMO_ID, DEMO_ROLES, leaveDemo, showDemo } from "./demoMode";
 import { AppCtx, homeDay, inCo, myCompanies, type App } from "./lib";
+import { Leave } from "./pages/Leave";
 import { Home } from "./pages/Home";
 import { Join, Login, SignUp, Waiting as WaitingPage } from "./pages/Login";
 import { Settings } from "./pages/Me";
@@ -78,7 +79,7 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
   // 마케터와 디자이너는 업무와 디자인을 앞에 둔다
   const first = r.side === "hq" && !r.see_all && !r.see_paid;
   // 휴대폰에서는 앞의 네 개가 아래에 보이고 나머지는 ‘더보기’에 들어간다
-  const nav = [["", "홈"], ["today", "오늘"], ["chat", "대화"], first && ["tasks", "업무"], (r.see_design || (first && r.can_art)) && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.see_all || r.see_company || (r.side === "store" && r.chat_st)) && ["shops", "지점"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && !first && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && !first && ["design", "디자인"], ["calendar", "일정"], ["mine", "내 메모장"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_staff) && ["people", "직원"]].filter(Boolean) as [string, string][];
+  const nav = [["", "홈"], ["today", "오늘"], ["chat", "대화"], first && ["tasks", "업무"], (r.see_design || (first && r.can_art)) && ["design", "디자인"], (r.can_report || r.see_report || r.side === "hq") && ["reports", "보고"], (r.see_all || r.see_company || (r.side === "store" && r.chat_st)) && ["shops", "지점"], (r.can_report || r.can_cost || r.see_paid) && r.side === "store" && ["pay", "지출"], r.see_paid && ["pay", "정산"], !r.see_paid && !r.visits_only && !first && ["tasks", r.side === "hq" ? "업무" : "우리 매장"], r.can_art && !r.see_design && !first && ["design", "디자인"], ["calendar", "일정"], ["leave", "휴가·출퇴근"], ["mine", "내 메모장"], r.side === "hq" && r.can_cost && !r.see_paid && ["pay", "정산"], (app.me.is_admin || r.can_staff || r.see_all || r.see_paid) && ["people", "직원"]].filter(Boolean) as [string, string][];
   const want = page === "spend" ? "pay" : page === "me" ? "settings" : page, at = want === "settings" || nav.some(([k]) => k === want) ? want : "", cur = tasks.find((t) => t.id === openId);
   return (
     <AppCtx.Provider value={app}>
@@ -89,7 +90,7 @@ function Shell({ uid, page, arg }: { uid: string; page: string; arg?: string }) 
             const n = c.id ? tasks.filter((t) => t.company_id === c.id && t.unread > 0).length : 0;
             return <button key={c.id} aria-pressed={app.co === c.id} onClick={() => setCo(c.id)}>{c.name}{n > 0 && <em className="count" aria-label={`새 대화 있는 업무 ${n}건`}>{n}</em>}</button>;
           })}</div>}
-          {at === "" ? <Home /> : at === "today" ? <Today key={app.co} arg={arg} /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design /> : at === "calendar" ? <Calendar key={app.co} arg={arg} /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} arg={arg} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : at === "mine" ? <Mine /> : at === "settings" ? <Settings /> : <People arg={arg} />}
+          {at === "" ? <Home /> : at === "today" ? <Today key={app.co} arg={arg} /> : at === "tasks" ? <Tasks key={app.co} /> : at === "design" ? <Design arg={arg} /> : at === "calendar" ? <Calendar key={app.co} arg={arg} /> : at === "chat" ? <Chat roomId={arg} /> : at === "reports" ? <Reports key={app.co} reportId={arg} /> : at === "shops" ? <Shops key={app.co} arg={arg} /> : at === "pay" ? <Spend spendId={page === "spend" ? arg : undefined} /> : at === "leave" ? <Leave arg={arg} /> : at === "mine" ? <Mine /> : at === "settings" ? <Settings /> : <People arg={arg} />}
           </Main>
       </div>
       {cur && !form && <TaskSheet key={cur.id} t={cur} onClose={() => setOpenId(null)} onEdit={(d) => setForm({ t: cur, d })} />}

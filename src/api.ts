@@ -105,7 +105,7 @@ export async function stepTask(p_task: number, p_status: number, p_body: string)
 export async function send(task_id: number, channel: Channel, body: string) { ok(await db.from("messages").insert({ task_id, channel, body })); }
 
 /** 휴대폰 사진도 가볍게 JPEG로 줄인다 */
-async function shrink(file: File, side: number, quality: number) {
+export async function shrink(file: File, side: number, quality: number) {
   const bmp = await createImageBitmap(file).catch(() => { throw new Error("이미지 파일만 올릴 수 있어요. (JPG, PNG)"); });
   const s = Math.min(1, side / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
   c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);

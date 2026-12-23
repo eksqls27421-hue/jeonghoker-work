@@ -9,6 +9,7 @@ import { MenuText } from "./MenuText";
 import { Marks } from "../marks";
 import { useOrder } from "../order";
 import { PayAction } from "./More";
+import { ShareFinal } from "./Finals";
 import { ShootPlanBox } from "./ShootPlan";
 import { PendingPhotos, putPending, shortOf, TaskPhotos, type Pending, type Start } from "./Photos";
 
@@ -69,7 +70,7 @@ function Remove({ t, onDone }: { t: Task; onDone: () => void }) {
 }
 
 function Art({ t, d, judge }: { t: Task; d: Detail; judge: boolean }) {
-  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, form = formOf(d.brief?.form.type), ans = answersOf(d.brief), shoot = form.id === "shoot", may = a.role.can_draw && t.status < 3 && !shoot;
+  const a = useApp(), file = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [v, ...old] = d.versions, form = formOf(d.brief?.form.type), ans = answersOf(d.brief), shoot = form.id === "shoot", may = a.role.can_draw && t.status < 3 && !shoot, [share, setShare] = useState(false);
   const put = async (f: File) => { setBusy(true); await a.run(() => uploadDesign(t.id, f), "시안을 올렸어요. 확인 대기로 바뀌었어요."); setBusy(false); }, { over, drop } = useDrop((l) => { if (!busy) void put(l[0]); }, may);
   return (
     <div className={over ? "dropzone over" : "dropzone"} {...drop}><Fold title={shoot ? "촬영할 것" : "디자인"} sum={v ? `${v.no}차 시안 · ${fmtTime(v.created_at)}` : shoot ? ans.what ?? "" : "아직 시안 없음"} open={t.status < 3}>
@@ -77,7 +78,7 @@ function Art({ t, d, judge }: { t: Task; d: Detail; judge: boolean }) {
       <h3 className="formname">{form.name}{makesOf(ans.make).map((x) => <em key={x} className="tag">{x}</em>)}</h3>
       <dl><dt>매장명</dt><dd>{place(a, t)}</dd>{form.fields.filter((q) => !q.optional || ans[q.k]).map((q) => <div key={q.k} className="dlrow"><dt>{q.name}</dt><dd>{ans[q.k] ? <Long text={ans[q.k]} /> : "미정"}</dd></div>)}{ans.by && <><dt>요청한 사람</dt><dd>{ans.by}</dd></>}{ans.tel && <><dt>연락처</dt><dd><a href={`tel:${ans.tel.replace(/[^\d+]/g, "")}`}>{ans.tel}</a></dd></>}{d.brief?.items.length ? <><dt>메뉴별</dt><dd>{d.brief.items.map((m, i) => <p key={i}>{itemText(m)}</p>)}</dd></> : null}</dl>
       <div className="btns">{judge && t.status === 2 && <><button className="main" onClick={() => a.run(() => patchTask(t.id, { status: 3 }), "시안을 확정했어요.")}>이 시안으로 확정</button><button onClick={() => a.run(() => patchTask(t.id, { status: 1 }), "작업 중으로 돌렸어요. 대화에 고칠 점을 남겨주세요.")}>수정 요청</button></>}
-        {may && <><button disabled={busy} onClick={() => file.current!.click()}>{busy ? "올리는 중" : "시안 올리기"}</button><input ref={file} type="file" accept="image/*" hidden aria-label="시안 이미지" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void put(f); }} /><span className="dragtip">시안을 여기로 끌어다 놓아도 돼요</span></>}</div>
+        {may && <><button disabled={busy} onClick={() => file.current!.click()}>{busy ? "올리는 중" : "시안 올리기"}</button><input ref={file} type="file" accept="image/*" hidden aria-label="시안 이미지" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void put(f); }} /><span className="dragtip">시안을 여기로 끌어다 놓아도 돼요</span></>}{a.role.can_draw && v && t.store_id && !shoot && <button onClick={() => setShare(true)}>완성 이미지로 공유</button>}</div>{share && <ShareFinal from={t} make={makesOf(ans.make)[0]} onClose={() => setShare(false)} onDone={(id) => { a.open(0); location.hash = `#/design/f${id}`; }} />}
       {old.length > 0 && <Fold title="이전 시안" sum={`${old.length}개`}>{old.map((x) => <figure key={x.id}><Picture path={x.path} alt={`${x.no}차 시안`} big /><figcaption>{x.no}차 · {nameOf(a, x.uploaded_by)} · {fmtTime(x.created_at)}</figcaption></figure>)}</Fold>}
     </Fold></div>
   );

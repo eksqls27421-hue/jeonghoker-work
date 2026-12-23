@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { loadTrials, loadVisits, say, type Trial, type Visit } from "../api";
 import { dayKey, fmtDay, fmtTime, hm, inCo, useApp } from "../lib";
+import { Excel } from "../excel";
 import { Fold, Sheet } from "../ui";
+
+const STATE: Record<Visit["state"], string> = { wait: "방문 전", done: "방문 완료", noshow: "노쇼", cancel: "취소" };
 
 export const TRIAL = { trial: "체험단", wanghong: "왕홍", mukstar: "먹스타" };
 /** 매장마다 한 줄 요약, 누르면 예약 전체 */
@@ -17,6 +20,7 @@ export function Trials() {
   if (!mine.length) return <section className="panel"><p className="empty">아직 먹스타나 체험단이 없어요.{a.me.is_admin && <> <a href="#/people">직원 화면의 ‘자동 연결’</a>에서 시트를 이으면 여기에 보여요.</>}</p></section>;
   return <>
     {kinds.length > 1 && <div className="chips" role="group" aria-label="종류"><button aria-pressed={!only} onClick={() => setOnly("")}>모두</button>{kinds.map((k) => <button key={k} aria-pressed={only === k} onClick={() => setOnly(k)}>{TRIAL[k]}</button>)}</div>}
+    <div className="btns tools"><Excel key={only} name={only ? TRIAL[only] : "먹스타·체험단"} cols={["매장", "종류", "이름", "팔로워", "방문", "인원", "상태", "제공", "비고", "업로드", "리뷰"]} rows={async () => (await Promise.all(l.map(async (t) => (await loadVisits(t.id)).map((v) => ({ id: `${t.id}${v.key}`, name: `${t.name} ${v.name}`, sub: `${TRIAL[t.kind]} · ${v.visit_at ? fmtTime(v.visit_at) : "날짜 미정"} · ${STATE[v.state]}`, cells: [t.name, TRIAL[t.kind], v.name, v.followers, v.visit_at ? fmtTime(v.visit_at) : "", v.people, STATE[v.state], v.offer || t.offer, v.note, v.post_url, v.review_url] }))))).flat()} /></div>
     <div className="tiles see"><div className="tile sky"><span>진행 중</span><strong className="mid">{on.length}개</strong><small>예약 {sum("booked")}팀</small></div><div className="tile mint"><span>방문 완료</span><strong className="mid">{sum("visited")}팀</strong><small>업로드 {sum("posted")}팀</small></div></div>
     {cos.map((c) => <section key={c.id} className="panel slim">{cos.length > 1 && <h2>{c.name}</h2>}{on.filter((t) => t.company_id === c.id).map(row)}</section>)}
     {off.length > 0 && <section className="panel slim"><Fold title="끝난 것" sum={`${off.length}개`}>{off.map(row)}</Fold></section>}

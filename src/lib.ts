@@ -31,6 +31,8 @@ export type App = Base & { tasks: Task[]; rooms: Room[]; dayRows: ReportRow[]; w
 export const AppCtx = createContext<App>(null!);
 export const useApp = () => useContext(AppCtx);
 
+/** 앞 값이 뒤 값보다 얼마나 다른지: +12% */
+export const fmtRate = (now: number, was: number) => { const r = Math.round((now - was) / was * 100); return `${r > 0 ? "+" : ""}${r}%`; };
 export const nameOf = (a: Base, id: string | null) => (id ? a.members.find((m) => m.id === id)?.name ?? "알 수 없음" : "담당 미정");
 /** 소속, 직급, 이름을 함께: "대목 점장 ○○", 본사는 "마케터 ○○" */
 export const whoIs = (a: Base, id: string, store: string | null = null) => {

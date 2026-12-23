@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { canPush, changeEmail, changePassword, loadCards, registerPush, say, saveMyInfo, signOut, stopPush, type Card } from "../api";
 import { telText, useApp } from "../lib";
-import { Page, Password } from "../ui";
+import { Fold, Page, Password } from "../ui";
 import { Install } from "./Install";
 import { DEMO } from "../demoMode";
+import { Papers } from "./Staff";
 import { pushOff, setPushOff } from "./Alerts";
 
 /** 내 정보, 비밀번호, 알림, 설치, 로그아웃을 한곳에. 관리자는 직원과 자동 연결로도 간다 */
@@ -14,9 +15,9 @@ export function Settings() {
   const cos = a.memberCompanies.filter((x) => x.member_id === a.me.id).map((x) => a.companies.find((y) => y.id === x.company_id)?.name), sts = a.memberStores.filter((x) => x.member_id === a.me.id).map((x) => a.stores.find((y) => y.id === x.store_id)?.name);
   return <Page title="설정">{bad && <p className="alert" role="alert">{bad}</p>}{c && <>
     <section className="panel"><h2>{a.me.name}</h2><p>{[...(a.role.see_all ? ["모든 회사"] : a.role.side === "hq" ? cos : sts), a.role.name].filter(Boolean).join(" · ")}</p><p className="hint">이름, 소속, 직급은 관리자가 바꿀 수 있어요.</p></section>
-    <Info key={c.phone + c.title} c={c} done={load} /><Mail key={c.email} c={c} done={load} /></>}<Secret /><Bell />
+    <Info key={c.phone + c.title} c={c} done={load} /><Mail key={c.email} c={c} done={load} /></>}{!a.role.see_all && <section className="panel slim"><Fold title="내 개인정보와 서류" sum="주소, 계좌, 근로계약서, 보건증"><Papers m={a.me} /></Fold></section>}<Secret /><Bell />
     <section className="panel"><h2>앱으로 설치</h2><p className="hint">컴퓨터와 휴대폰에 앱으로 두면 바로 열 수 있어요. 이미 앱으로 열었으면 단추가 보이지 않아요.</p><div className="btns"><Install /></div></section>
-    {(a.me.is_admin || a.role.can_staff) && <section className="panel"><h2>관리</h2><div className="list"><a className="row" href="#/people"><span className="rowt"><b>직원 관리</b><small>초대, 가입 승인, 역할과 담당</small></span></a>{a.me.is_admin && <a className="row" href="#/people/links"><span className="rowt"><b>자동 연결</b><small>체험단 시트, 예약과 리뷰 모으기</small></span></a>}</div></section>}
+    {(a.me.is_admin || a.role.can_staff || a.role.see_all || a.role.see_paid) && <section className="panel"><h2>관리</h2><div className="list"><a className="row" href="#/people"><span className="rowt"><b>직원 관리</b><small>입사일, 휴가, 서류{(a.me.is_admin || a.role.can_staff) && ", 초대와 가입 승인"}</small></span></a>{a.me.is_admin && <a className="row" href="#/people/links"><span className="rowt"><b>자동 연결</b><small>체험단 시트, 예약과 리뷰 모으기</small></span></a>}</div></section>}
     <section className="panel"><h2>로그아웃</h2><p className="hint">이 기기에서만 로그아웃하고, 이 기기로는 알림이 오지 않아요.</p><div className="btns"><button onClick={() => void signOut()}>로그아웃</button></div></section></Page>;
 }
 function Info({ c, done }: { c: Card; done: () => Promise<void> }) {
