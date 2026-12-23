@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Task } from "../api";
 import { byDue, dayKey, fmtDay, hm, homeDay, inCo, manages, myCompanies, place, roomName, storeCo, today, useApp, won } from "../lib";
 import { Alerts } from "./Alerts";
+import { InstallCard } from "./Install";
 import { Page, TaskList, TaskRow } from "../ui";
 
 type Tile = { id: string; name: string; tone: string; items: Task[]; hint: string; empty: string; /** 있으면 목록 대신 그 화면으로 간다 */ go?: string; n?: number };
@@ -31,6 +32,7 @@ export function Home() {
   const [sel, setSel] = useState<string | null>(null), cur = tiles.find((t) => t.id === sel);
   return (
     <Page title={`${a.me.name}님, 안녕하세요`} action={r.can_create && <button className="main" onClick={() => a.create()}>{r.side === "store" ? "본사에 요청하기" : "업무 추가"}</button>}>
+      <InstallCard />
       <Alerts />
       <div className="tiles">{tiles.map((t) => (
         <button key={t.id} className={`tile ${t.tone}`} aria-expanded={t.go ? undefined : sel === t.id} onClick={() => { if (t.go !== undefined) location.hash = `#/${t.go}`; else setSel(sel === t.id ? null : t.id); }}><span>{t.name}</span><strong>{t.n ?? t.items.length}</strong><small>{t.hint}</small></button>))}
