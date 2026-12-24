@@ -1,8 +1,8 @@
 import { ApprovalTag } from "./approve";
 import { useCallback, useEffect, useState } from "react";
 import { cheerItem, itemPeople, markItem, starItem, type Note, type Person, type Task } from "./api";
-import { fmtDay, fmtTime, byDue, manages, nameOf, orderWord, PART, roleOf, today, useApp, type App } from "./lib";
-import { Fold, TaskRow } from "./ui";
+import { addDays, fmtDay, fmtTime, byDue, manages, nameOf, orderWord, PART, place, roleOf, today, useApp, type App } from "./lib";
+import { Fold } from "./ui";
 
 export const EMOJI = ["👍", "❤️", "😆", "😮", "😢", "✅"];
 export const noteOf = (a: App, kind: Note["kind"], ref: string | number) => a.notes.get(`${kind}:${ref}`);
@@ -36,15 +36,15 @@ export function Marks({ kind, id, author, priority = 0 }: { kind: Note["kind"]; 
   </div>;
 }
 
-/** 홈 맨 위: 중요 표시한 것과 새 알림. 새 보고와 새 리뷰는 많으므로 한 줄로 묶는다 */
-export function First() {
-  const a = useApp(), [all, setAll] = useState(false), jobs = a.tasks.filter((t) => taskRank(a, t) > 0).sort(byFirst(a));
-  const notes = [...a.notes.values()].filter((n) => n.kind !== "task" && (!a.co || !n.store_id || a.stores.find((s) => s.id === n.store_id)?.company_id === a.co)), name = (n: Note) => `${a.stores.find((s) => s.id === n.store_id)?.name ?? "본사"} ${fmtDay(n.day)} ${n.kind === "voc" ? "리뷰" : `${PART[n.part!]} 보고`}`, go = (n: Note) => () => { location.hash = n.kind === "voc" ? `#/shops/voc-${n.day}` : `#/reports/${n.ref}`; };
+/** 홈의 짧은 한 줄: 제목과 덧붙인 말, 누르면 갈 곳 */
+export type Line = { key: string; title: string; sub: string; go: () => void; hot?: boolean; /** 오른쪽 작은 표시 */ tag?: string };
+/** 먼저 볼 것: 중요 표시한 것과 새 알림. 새 보고와 새 리뷰는 많으므로 한 줄로 묶는다. skip은 다른 칸에 이미 나온 업무 */
+export function firstLines(a: App, skip: Set<number>): Line[] {
+  const jobs = a.tasks.filter((t) => taskRank(a, t) > 1 || (taskRank(a, t) === 1 && !skip.has(t.id))).sort(byFirst(a)), notes = [...a.notes.values()].filter((n) => n.kind !== "task" && (!a.co || !n.store_id || a.stores.find((s) => s.id === n.store_id)?.company_id === a.co)), name = (n: Note) => `${a.stores.find((s) => s.id === n.store_id)?.name ?? "본사"} ${fmtDay(n.day)} ${n.kind === "voc" ? "리뷰" : `${PART[n.part!]} 보고`}`;
+  const go = (n: Note) => () => { location.hash = n.kind === "voc" ? `#/shops/voc-${n.day}` : `#/reports/${n.ref}`; };
   // 보고와 리뷰의 중요 표시는 사흘 동안, 안 봤으면 볼 때까지 맨 위에 둔다
-  const old = new Date(today() + "T00:00:00Z"); old.setUTCDate(old.getUTCDate() - 3); const since = old.toISOString().slice(0, 10), stars = notes.filter((n) => n.star && (n.fresh || n.day! >= since)), fresh = (k: Note["kind"]) => notes.filter((n) => n.kind === k && n.fresh && !n.star).sort((x, y) => y.day!.localeCompare(x.day!));
-  const hot = jobs.filter((t) => taskRank(a, t) > 1), rest = jobs.filter((t) => taskRank(a, t) === 1);
-  const row = (n: Note, l: Note[]) => <button key={n.kind + n.ref} className="row" onClick={l.length > 1 && n.kind === "report" ? () => { location.hash = "#/reports"; } : go(n)}><span className="dot s1" aria-hidden="true" /><span className="rowt"><b>{l.length > 1 ? `새 ${n.kind === "voc" ? "리뷰" : "보고"} ${l.length}건` : name(n)}</b><small className="one">{l.length > 1 ? `${name(n)} 외 ${l.length - 1}건` : "새 글이나 답장이 있어요"}</small></span><NoteTags n={n} /></button>;
-  const rows = [...hot.map((t) => <TaskRow key={t.id} t={t} />), ...stars.map((n) => row(n, [n])), ...rest.map((t) => <TaskRow key={t.id} t={t} />), ...(["report", "voc"] as const).flatMap((k) => { const l = fresh(k); return l.length ? [row(l[0], l)] : []; })];
-  if (!rows.length) return null;
-  return <section className="panel first"><h2>먼저 볼 것 <small className="off">{rows.length}건</small></h2><div className="list">{all ? rows : rows.slice(0, 5)}</div>{rows.length > 5 && <button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "접기" : `${rows.length - 5}건 더 보기`}</button>}</section>;
+  const since = addDays(today(), -3), stars = notes.filter((n) => n.star && (n.fresh || n.day! >= since)), fresh = (k: Note["kind"]) => notes.filter((n) => n.kind === k && n.fresh && !n.star).sort((x, y) => y.day!.localeCompare(x.day!));
+  const job = (t: Task): Line => ({ key: `t${t.id}`, title: t.title, sub: `${place(a, t)}${a.changes.includes(t.id) ? " · 새 메뉴 변경·특이사항" : ` · 마감 ${fmtDay(t.due)}`}`, hot: taskRank(a, t) > 1, tag: taskRank(a, t) > 1 ? "중요" : "새 글", go: () => a.open(t.id) });
+  return [...jobs.filter((t) => taskRank(a, t) > 1).map(job), ...stars.map((n): Line => ({ key: n.kind + n.ref, title: name(n), sub: n.fresh ? "새 글이나 답장이 있어요" : "중요 표시한 글이에요", hot: true, tag: "중요", go: go(n) })), ...jobs.filter((t) => taskRank(a, t) === 1).map(job),
+    ...(["report", "voc"] as const).flatMap((k): Line[] => { const l = fresh(k); return l.length ? [{ key: k, title: l.length > 1 ? `새 ${k === "voc" ? "리뷰" : "보고"} ${l.length}건` : name(l[0]), sub: l.length > 1 ? `${name(l[0])} 외 ${l.length - 1}건` : "새 글이나 답장이 있어요", tag: "새 글", go: l.length > 1 && k === "report" ? () => { location.hash = "#/reports"; } : go(l[0]) }] : []; })];
 }

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { dropEvent, saveEvent, type PlanEvent } from "../api";
+import { saveEvent, type PlanEvent } from "../api";
 import { addDays, fmtDay, inCo, myCompanies, nameOf, today, useApp, weekday } from "../lib";
 import { CAT, EVENT, eventDays, PLAN, usePlan, type Item } from "../plan";
 import { Fold, Page, Sheet, StorePick } from "../ui";
+import { EventActs, TaskActs } from "./Change";
 import { dayArg, PlanMonth } from "./PlanMonth";
 import { DazongTerms } from "./SheetLists";
 import { Trials } from "./Trials";
@@ -11,8 +12,15 @@ const VIEW = "work-app-calendar", savedView = () => { try { return localStorage.
 
 export function PlanRow({ x, onEvent, withDay }: { x: Item; onEvent?: (e: PlanEvent) => void; withDay?: boolean }) {
   const a = useApp(), go = x.task ? () => a.open(x.task!.id) : x.event ? () => (onEvent ? onEvent(x.event!) : (location.hash = `#/calendar/${x.day}`)) : x.go ? () => { location.hash = `#/${x.go}`; } : undefined;
-  const body = <><span className={`dot c-${x.cat}`} aria-hidden="true" /><span className="rowt"><b>{x.title}</b><small>{[withDay && fmtDay(x.day), x.at, x.sub, x.type !== "off" && x.type !== "mine" && x.who[0] && `담당 ${nameOf(a, x.who[0])}`].filter(Boolean).join(" · ")}</small></span><em className={`tag c-${x.cat}`}>{x.done ? "끝남" : x.type === "due" ? "마감" : x.type === "mine" ? "내 할 일" : x.type === "event" ? EVENT[x.event!.kind] : CAT[x.cat]}</em></>;
-  return go ? <button className="row" onClick={go}>{body}</button> : <p className="row still">{body}</p>;
+  const body = <><span className={`dot c-${x.cat}`} aria-hidden="true" /><span className="rowt"><b>{x.title}</b><small>{[withDay && fmtDay(x.day), x.at, x.sub, x.type !== "off" && x.type !== "mine" && x.who[0] && `담당 ${nameOf(a, x.who[0])}`].filter(Boolean).join(" · ")}</small></span><em className={`tag c-${x.cat}`}>{x.cancelled ? "취소됨" : x.done ? "끝남" : x.type === "due" ? "마감" : x.type === "mine" ? "내 할 일" : x.type === "event" ? EVENT[x.event!.kind] : CAT[x.cat]}</em></>;
+  return go ? <button className={x.cancelled ? "row fin cut" : "row"} onClick={go}>{body}</button> : <p className="row still">{body}</p>;
+}
+
+/** 하루의 일정 모두. 줄마다 그 자리에서 바꾸거나 취소한다 */
+export function DayPlan({ l, onEvent, onEdit, onChanged }: { l: Item[]; onEvent: (e: PlanEvent) => void; onEdit: (e: PlanEvent) => void; onChanged: () => void }) {
+  if (!l.length) return <p className="empty">일정이 없어요.</p>;
+  return <div className="list dayplan">{l.map((x) => <div key={x.key}><PlanRow x={x} onEvent={onEvent} />
+    {x.event ? <EventActs e={x.event} day={x.day} onEdit={() => onEdit(x.event!)} onChanged={onChanged} /> : x.task ? <TaskActs t={x.task} short /> : x.go === "calendar/trials" && !x.done ? <p className="hint acts">구글 시트에서 날짜를 바꾸면 여기도 따라 바뀌어요.</p> : null}</div>)}</div>;
 }
 
 export function Calendar({ arg }: { arg?: string }) {
@@ -33,7 +41,7 @@ function PlanWeek({ sel, setSel }: { sel: string; setSel: (d: string) => void })
     {bad && <p className="alert" role="alert">일정 일부를 불러오지 못했어요. <button onClick={() => void reload()}>다시 시도</button></p>}
     <div className="calhead"><button aria-label="지난주" onClick={() => setSel(addDays(sel, -7))}>이전</button><h2>{fmtDay(days[0])} ~ {fmtDay(days[6])}</h2><button aria-label="다음 주" onClick={() => setSel(addDays(sel, 7))}>다음</button><button onClick={() => setSel(now)}>오늘</button></div>
     <div className="week">{days.map((d) => { const l = on(d); return <button key={d} aria-pressed={d === sel} className={d === now ? "now" : ""} onClick={() => setSel(d)}><b>{fmtDay(d)}</b>{kinds.map((k) => { const c = l.filter((x) => x.type === k).length; return c > 0 && <em key={k} className={`tag ${PLAN[k][1]}`}>{PLAN[k][0]} {c}</em>; })}</button>; })}</div>
-    <section className="panel"><h2>{fmtDay(sel)}{sel === now && " 오늘"}</h2>{on(sel).length ? <div className="list">{on(sel).map((x) => <PlanRow key={x.key} x={x} onEvent={setShow} />)}</div> : <p className="empty">일정이 없어요.</p>}<div className="btns gap"><button onClick={() => setForm({ day: sel, ...(spot && !spot.startsWith("co:") && { stores: [spot] }) })}>이날 일정 추가</button></div></section>
+    <section className="panel"><h2>{fmtDay(sel)}{sel === now && " 오늘"}</h2><DayPlan l={on(sel)} onEvent={setShow} onEdit={setForm} onChanged={() => void reload()} /><div className="btns gap"><button onClick={() => setForm({ day: sel, ...(spot && !spot.startsWith("co:") && { stores: [spot] }) })}>이날 일정 추가</button></div></section>
     <div className="chips" role="group" aria-label="일정 종류"><button aria-pressed={!type} onClick={() => setType("")}>모두</button>{kinds.map((k) => <button key={k} aria-pressed={type === k} onClick={() => setType(k)}><i className={`dot p-${k}`} aria-hidden="true" /> {PLAN[k][0]}</button>)}</div>
     <StorePick value={spot} onChange={setSpot} count={(v) => items.filter((x) => !v || x.at_store?.includes(v)).length} />
     {show && <EventSheet e={show} day={sel} onClose={() => setShow(null)} onEdit={() => { setForm(show); setShow(null); }} onChanged={() => { setShow(null); void reload(); }} />}
@@ -43,12 +51,12 @@ function PlanWeek({ sel, setSel }: { sel: string; setSel: (d: string) => void })
 
 const REPEAT = { "": "한 번", week: "매주", month: "매달" };
 export function EventSheet({ e, day, onClose, onEdit, onChanged }: { e: PlanEvent; day: string; onClose: () => void; onEdit: () => void; onChanged: () => void }) {
-  const a = useApp(), may = e.created_by === a.me.id || a.role.see_all, [sure, setSure] = useState(false);
+  const a = useApp(), gone = !!e.cancelled_at || !!e.skips?.includes(day);
   const who = [e.everyone && "전 직원", ...e.companies.map((c) => `${a.companies.find((x) => x.id === c)?.name} 본사`), ...e.stores.map((s) => a.stores.find((x) => x.id === s)?.name), ...e.people.map((p) => nameOf(a, p))].filter(Boolean).join(", ");
-  return <Sheet label={e.title} onClose={onClose}><header className="head sm"><div><em className="tag lilac">{EVENT[e.kind]}</em><h1>{e.title}</h1></div><button onClick={onClose}>닫기</button></header>
+  return <Sheet label={e.title} onClose={onClose}><header className="head sm"><div><em className="tag lilac">{EVENT[e.kind]}</em>{gone && <em className="tag">취소됨</em>}<h1>{e.title}</h1></div><button onClick={onClose}>닫기</button></header>
     <dl><dt>날짜</dt><dd>{e.to_day ? eventDays(e) : fmtDay(day)}{e.at && ` ${e.at.slice(0, 5)}`}</dd><dt>반복</dt><dd>{REPEAT[e.repeat]}{e.repeat && (e.until ? ` · ${fmtDay(e.until)}까지` : " · 계속")}</dd><dt>함께 보는 사람</dt><dd>{who || "만든 사람만"}</dd><dt>만든 사람</dt><dd>{nameOf(a, e.created_by)}</dd>{e.memo && <><dt>메모</dt><dd className="pre">{e.memo}</dd></>}</dl>
-    <p className="hint">전날 저녁 6시와 당일 아침 8시에 함께 보는 사람에게 알림이 가요.</p>
-    {may && <div className="btns"><button onClick={onEdit}>고치기</button>{sure ? <button className="danger" onClick={async () => { if (await a.quick(() => dropEvent(e.id), "일정을 지웠어요.")) onChanged(); }}>{e.repeat ? "반복까지 모두 지우기" : "정말 지우기"}</button> : <button onClick={() => setSure(true)}>지우기</button>}</div>}</Sheet>;
+    <p className="hint">{gone ? "취소한 일정은 알림이 가지 않아요." : "바꾸거나 취소하면 함께 보는 사람에게 바로 알림이 가고, 전날 저녁 6시와 당일 아침 8시에도 알려드려요."}</p>
+    <EventActs e={e} day={day} onEdit={onEdit} onChanged={onChanged} /></Sheet>;
 }
 
 export function EventForm({ e, onClose, onSaved }: { e: Partial<PlanEvent>; onClose: () => void; onSaved: (day: string) => void }) {
@@ -57,7 +65,7 @@ export function EventForm({ e, onClose, onSaved }: { e: Partial<PlanEvent>; onCl
   const people = hq || r.can_report ? a.members.filter((m) => m.active && m.id !== a.me.id && (hq || a.memberStores.some((x) => x.member_id === m.id && stores.some((s) => s.id === x.store_id)))) : [], flip = (l: string[], x: string) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]);
   const set = (k: "title" | "day" | "to_day" | "at" | "until" | "memo") => (x: { target: { value: string } }) => setF({ ...f, [k]: x.target.value }), total = f.companies.length + f.stores.length + f.people.length;
   const submit = async (x: FormEvent) => { x.preventDefault(); setBusy(true); if (await a.quick(() => saveEvent({ ...f, ...(e.id && { id: e.id }), title: f.title.trim() || EVENT[f.kind], at: f.at || null, to_day: !f.repeat && f.to_day > f.day ? f.to_day : null, until: f.repeat && f.until ? f.until : null, memo: f.memo.trim(), ...(f.everyone && { people: [], stores: [], companies: [] }) }), "일정을 저장했어요.")) onSaved(f.day); setBusy(false); };
-  return <Sheet label="일정" onClose={onClose}><header className="head sm"><h1>{e.id ? "일정 고치기" : "일정 추가"}</h1><button onClick={onClose}>닫기</button></header>
+  return <Sheet label="일정" onClose={onClose}><header className="head sm"><h1>{e.id ? "일정 변경" : "일정 추가"}</h1><button onClick={onClose}>닫기</button></header>
     <form className="form" onSubmit={submit}>
       <div className="chips wide" role="group" aria-label="일정 종류">{(Object.keys(EVENT) as PlanEvent["kind"][]).map((k) => <button type="button" key={k} aria-pressed={f.kind === k} onClick={() => setF({ ...f, kind: k })}>{EVENT[k]}</button>)}</div>
       <label className="wide">제목<input maxLength={80} placeholder={`비워두면 ‘${EVENT[f.kind]}’으로 저장돼요`} value={f.title} onChange={set("title")} /></label>

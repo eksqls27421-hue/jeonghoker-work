@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { downloadUrl, imageUrl, removeFile, say, uploadFile, type Attached, type Task } from "./api";
 import { byFirst, noteOf, Seen, TaskTags } from "./marks";
-import { askedOf, fmtDay, isLate, KIND, myCompanies, place, stampOf, STATUS, useApp } from "./lib";
+import { askedOf, fmtDay, isLate, KIND, myCompanies, place, stampOf, stateOf, useApp } from "./lib";
 
 /** 업무 한 줄 요약. 누르면 전체가 열린다 */
 export function TaskRow({ t, note }: { t: Task; note?: ReactNode }) {
   const a = useApp();
   return (
-    <button className="row" onClick={() => a.open(t.id)}>
-      <span className={`dot s${t.status}`} aria-label={STATUS[t.status]} />
-      <span className="rowt"><b>{t.title}</b><small>{note ?? <>{place(a, t)} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span></>}<Seen n={noteOf(a, "task", t.id)} /><span className="when">{stampOf(t.created_at, t.edited_at)}</span></small><Asked t={t} /></span>
+    <button className={t.cancelled ? "row fin cut" : "row"} onClick={() => a.open(t.id)}>
+      <span className={`dot s${t.status}`} aria-label={stateOf(t)} />
+      <span className="rowt"><b>{t.title}</b><small>{note ?? <>{t.cancelled && "취소됨 · "}{place(a, t)} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span></>}<Seen n={noteOf(a, "task", t.id)} /><span className="when">{stampOf(t.created_at, t.edited_at)}</span></small><Asked t={t} /></span>
       <TaskTags t={t} />
     </button>
   );

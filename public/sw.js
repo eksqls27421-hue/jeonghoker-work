@@ -3,9 +3,9 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => {
   const n = e.data ? e.data.json() : {};
-  e.waitUntil(self.clients.matchAll({ type: "window" }).then((l) => {
-    // 크롬은 어플을 보고 있을 때 알림을 생략해도 된다. 아이폰은 늘 띄워야 알림이 끊기지 않는다.
-    if (l.some((c) => c.focused) && navigator.userAgent.includes("Chrome/")) return;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => {
+    // 바로 그 화면을 보고 있을 때만 생략한다. 아이폰은 늘 띄워야 알림이 끊기지 않는다.
+    if (n.url && navigator.userAgent.includes("Chrome/") && l.some((c) => c.focused && new URL(c.url).hash === `#/${n.url}`)) return;
     return self.registration.showNotification(n.title || "정호커 업무 어플", { body: n.body, icon: "icon-192.png", badge: "icon-192.png", tag: n.url, renotify: !!n.url, data: n.url || "" });
   }));
 });

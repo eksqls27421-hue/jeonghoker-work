@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { askApproval, decideApproval, type Approval, type Task } from "./api";
+import { askApproval, cancelApproval, decideApproval, server, type Approval, type Task } from "./api";
 import { fmtTime, inCo, manages, nameOf, place, useApp, whoIs, won, type App } from "./lib";
 import { Fold } from "./ui";
 
@@ -11,7 +11,7 @@ export const ApprovalTag = ({ t }: { t: Task }) => { const a = useApp(), l = [ap
 
 /** 승인 상태와 단추. 승인·반려는 대표만 누를 수 있고(서버도 막는다), 담당자는 요청만 한다 */
 export function Approve({ kind, id, ask }: { kind: Approval["kind"]; id: number; /** 승인을 요청할 수 있는 사람인지 */ ask: boolean }) {
-  const a = useApp(), x = approvalOf(a, kind, id), boss = a.role.can_approve, [why, setWhy] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const a = useApp(), x = approvalOf(a, kind, id), boss = a.role.can_approve, [why, setWhy] = useState<string | null>(null), [sure, setSure] = useState(false), [busy, setBusy] = useState(false);
   const act = async (f: () => Promise<unknown>, done: string) => { setBusy(true); if (await a.run(f, done)) setWhy(null); setBusy(false); };
   const wait = x ? x.status === 0 : kind === "cost";   // 비용은 적는 순간 승인 대기
   if (!x && !wait && !ask) return null;
@@ -20,6 +20,7 @@ export function Approve({ kind, id, ask }: { kind: Approval["kind"]; id: number;
     {x?.reason && <p className="why">{x.status === 2 ? "반려 이유: " : ""}{x.reason}</p>}
     {boss && wait && why === null && <div className="btns"><button className="main" disabled={busy} onClick={() => void act(() => decideApproval(kind, id, true), "승인했어요.")}>승인</button><button className="danger" disabled={busy} onClick={() => setWhy("")}>반려</button></div>}
     {boss && wait && why !== null && <form className="form" onSubmit={(e) => { e.preventDefault(); if (why.trim()) void act(() => decideApproval(kind, id, false, why.trim()), "반려했어요. 담당자에게 이유를 알렸어요."); }}><label className="wide">반려 이유<textarea required autoFocus rows={2} maxLength={1000} placeholder="무엇을 고치면 되는지 적어주세요" value={why} onChange={(e) => setWhy(e.target.value)} /></label><button className="danger" disabled={busy || !why.trim()}>반려하기</button><button type="button" onClick={() => setWhy(null)}>취소</button></form>}
+    {server.cancel && x?.status === 0 && x.asked_by === a.me.id && (sure ? <div className="btns"><button className="danger" disabled={busy} onClick={() => void act(() => cancelApproval(kind, id), "승인 요청을 취소했어요.").then(() => setSure(false))}>{kind === "cost" ? "금액까지 빼고 취소하기" : "요청 취소하기"}</button><button onClick={() => setSure(false)}>그만두기</button></div> : <button disabled={busy} onClick={() => setSure(true)}>승인 요청 취소</button>)}
     {boss && x && x.status > 0 && <button className="link" disabled={busy} onClick={() => void act(() => decideApproval(kind, id, null), "다시 승인 대기로 돌렸어요.")}>{x.status === 1 ? "승인 취소" : "반려 취소"}</button>}
     {!boss && ask && !wait && x?.status !== 1 && <button disabled={busy} onClick={() => void act(() => askApproval(kind, id), "대표님께 승인을 요청했어요.")}>{x ? "고쳤어요, 다시 승인 요청" : "대표님 승인 요청"}</button>}
   </div>;

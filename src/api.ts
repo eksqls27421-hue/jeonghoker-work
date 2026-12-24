@@ -23,7 +23,7 @@ export type Task = {
   amount: number | null; payee: string | null; cost_status: number | null; versions: number; last_path: string | null;
   last_body: string | null; last_author: string | null; last_at: string | null; last_channel: Channel | null; unread: number;
   /** @·#으로 보낸 지시·요청과 가장 최근 진행 상황 */ ordered: boolean; step: string | null; step_by: string | null;
-  created_at: string; /** 내용을 고친 시각 */ edited_at: string | null; /** 마지막 시안 */ version_at: string | null;
+  created_at: string; /** 내용을 고친 시각 */ edited_at: string | null; /** 마지막 시안 */ version_at: string | null; /** 취소된 일. 완료와 같은 자리에 "취소됨"으로 남는다 */ cancelled?: boolean;
 };
 export type Version = { id: number; no: number; path: string; uploaded_by: string; created_at: string };
 export type Message = { id: number; channel: Channel; author: string; body: string; created_at: string };
@@ -67,7 +67,14 @@ export async function loadBase(uid: string): Promise<Base | null> {
   if (!me || !role) return null;
   return { me, role, roles: rs, members: list, companies: ok(companies), stores: ok(stores), memberCompanies: ok(mc), memberStores: ok(ms) } as Base;
 }
-export const loadTasks = async () => ok(await db.rpc("task_summaries")) as Task[];
+/** 데이터베이스가 취소·변경·시험 알림을 받을 준비가 됐는지. 어플이 먼저 올라간 동안에는 그 단추를 감춘다 */
+export const server = { cancel: false };
+export async function loadTasks() {
+  const [l, c] = await Promise.all([db.rpc("task_summaries"), db.from("tasks").select("id").not("cancelled_at", "is", null).order("id", { ascending: false }).limit(500)]);
+  server.cancel = !!DEMO || !c.error;
+  const off = new Set((c.data ?? []).map((x) => x.id as number));   // 취소 표시는 못 읽어도 업무는 보인다
+  return (ok(l) as Task[]).map((t) => (off.has(t.id) ? { ...t, cancelled: true } : t));
+}
 const toBrief = (b: (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null): Brief | null => { if (!b) return null; const { items = [], ...form } = b.form as Record<string, string> & { items?: MenuItem[] }; return { ...b, form: form as Record<string, string>, items }; };
 export async function loadDetail(id: number): Promise<Detail> {
   const [n, b, v, m, p, s, h] = await Promise.all([
@@ -86,12 +93,18 @@ async function touch(q: PromiseLike<{ data: unknown[] | null; error: { message: 
   if (!ok(await q).length) throw new Error("이 작업을 할 권한이 없어요.");
 }
 export const patchTask = (id: number, p: Partial<Pick<Task, "status" | "shared" | "assignee">>) => touch(db.from("tasks").update(p).eq("id", id).select("id"));
+export async function cancelTask(p_id: number) { ok(await db.rpc("cancel_task", { p_id })); }
+export async function restoreTask(p_id: number) { ok(await db.rpc("restore_task", { p_id })); }
+/** 마감, 촬영·방문 시각, 담당만 바꾼다 */
+export async function moveTask(p_id: number, p_due: string | null, p_visit: string | null, p_assignee: string | null) { ok(await db.rpc("move_task", { p_id, p_due, p_visit, p_assignee })); }
 export const removeTask = (id: number) => touch(db.from("tasks").delete().eq("id", id).select("id"));
 /** 업무·보고·비용의 대표 승인. status 0 대기, 1 승인, 2 반려. 이유는 요청한 사람과 담당자, 대표에게만 온다 */
 export type Approval = { kind: "task" | "report" | "cost"; ref: number; status: number; asked_by: string; asked_at: string; decided_at: string | null; reason: string; store_id: string | null; company_id: string | null; title: string };
 export const loadApprovals = async () => ok(await db.rpc("approval_list")) as Approval[];
 export async function askApproval(p_kind: Approval["kind"], p_ref: number) { ok(await db.rpc("ask_approval", { p_kind, p_ref })); }
 export async function decideApproval(p_kind: Approval["kind"], p_ref: number, p_ok: boolean | null, p_reason = "") { ok(await db.rpc("decide_approval", { p_kind, p_ref, p_ok, p_reason })); }
+/** 답이 오기 전의 승인 요청을 거둔다. 비용은 적은 금액도 함께 빠진다 */
+export async function cancelApproval(p_kind: Approval["kind"], p_ref: number) { ok(await db.rpc("cancel_approval", { p_kind, p_ref })); }
 /** 업무를 맡길 수 있는 본사 사람과 담당 회사. 매장에는 자기 회사를 맡은 디자이너만 온다 */
 export type Doer = { member_id: string; companies: string[] };
 export const taskDoers = async () => ok(await db.rpc("task_doers")) as Doer[];
@@ -337,6 +350,8 @@ export async function registerPush() {
   const j = sub.toJSON();
   ok(await db.rpc("save_push", { p_endpoint: sub.endpoint, p_p256dh: j.keys!.p256dh, p_auth: j.keys!.auth }));
 }
+/** 내 기기들로 시험 알림을 보낸다. 보낸 기기 수를 돌려준다 */
+export async function pingMe() { return ok(await db.rpc("ping_me")) as number; }
 /** 로그아웃하면 이 기기로 더는 알림이 오지 않게 한다 */
 /** 이 기기의 알림을 끈다. 다른 기기는 그대로 온다 */
 export async function stopPush() {
@@ -429,10 +444,12 @@ export const patchMine = (id: number, x: Partial<MyNote>) => touch(db.from("my_n
 export const dropMine = async (id: number) => { ok(await db.from("my_notes").delete().eq("id", id)); };
 
 // ── 함께 쓰는 달력 ─────────────────────────────────────
-export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "mukstar" | "design" | "shoot" | "menu" | "etc"; title: string; day: string; /** 여러 날이면 끝나는 날. 반복이면 비어 있다 */ to_day: string | null; at: string | null; repeat: "" | "week" | "month"; until: string | null; memo: string; everyone: boolean; people: string[]; stores: string[]; companies: string[]; created_by: string };
+export type PlanEvent = { id: number; kind: "meeting" | "conference" | "pnl" | "mukstar" | "design" | "shoot" | "menu" | "etc"; title: string; day: string; /** 여러 날이면 끝나는 날. 반복이면 비어 있다 */ to_day: string | null; at: string | null; repeat: "" | "week" | "month"; until: string | null; memo: string; everyone: boolean; people: string[]; stores: string[]; companies: string[]; created_by: string; cancelled_at?: string | null; /** 반복 일정에서 취소한 날 */ skips?: string[] };
 /** 그 기간에 걸칠 수 있는 일정. 반복은 화면에서 펼친다 */
 export const loadEvents = async (from: string, to: string) => ok(await db.from("events").select("*").lte("day", to).or(`and(repeat.eq.,day.gte.${from}),and(repeat.eq.,to_day.gte.${from}),and(repeat.neq.,until.is.null),and(repeat.neq.,until.gte.${from})`)) as PlanEvent[];
-export const saveEvent = async (p: Omit<PlanEvent, "id" | "created_by"> & { id?: number }) => ok(await db.rpc("save_event", { p })) as number;
+export const saveEvent = async (p: Omit<PlanEvent, "id" | "created_by" | "cancelled_at" | "skips"> & { id?: number }) => ok(await db.rpc("save_event", { p })) as number;
+/** day를 주면 반복 일정에서 그날만 */
+export async function cancelEvent(p_id: number, p_day: string | null, p_undo = false) { ok(await db.rpc("cancel_event", { p_id, p_day, p_undo })); }
 export async function dropEvent(p_id: number) { ok(await db.rpc("drop_event", { p_id })); }
 /** 아직 날짜를 맞추는 중인 촬영 요청 */
 export const loadShootPlans = async () => ok(await db.from("shoot_plans").select("*").in("state", ["ask", "offer"])) as ShootPlan[];

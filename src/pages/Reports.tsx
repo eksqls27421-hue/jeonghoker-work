@@ -84,7 +84,7 @@ const FRAME = { hall: "1. VOC\n\n2. 매장 운영\n\n3. 시설\n\n4. 근무 인�
 const CUTS = ["card", "cash", "delivery"];
 /** 글 하나와 사진이면 끝. 매출과 팀 수는 붙여넣은 글에서 읽고, 없으면 두 칸만 적는다 */
 function ReportForm({ store, part, day: first, onClose, onSaved }: { store: string; part: "hall" | "kitchen"; day: string; onClose: () => void; onSaved: (day: string) => void }) {
-  const a = useApp(), [day, setDay] = useState(first), [id, setId] = useState<number | null>(null), [f, setF] = useState<Draft>(), [busy, setBusy] = useState(false), [bad, setBad] = useState(false), hall = part === "hall", key = `report2|${a.me.id}|${store}|${part}|${day}`;
+  const a = useApp(), [day, setDay] = useState(first), [id, setId] = useState<number | null>(null), [f, setF] = useState<Draft>(), [busy, setBusy] = useState(false), [bad, setBad] = useState(false), [fix, setFix] = useState(false), hall = part === "hall", key = `report2|${a.me.id}|${store}|${part}|${day}`;
   useEffect(() => {
     let on = true; setF(undefined); setBad(false);
     findReport(part, day, store).then((r) => {
@@ -117,20 +117,22 @@ function ReportForm({ store, part, day: first, onClose, onSaved }: { store: stri
     const done = await a.quick(() => saveReport(id, { part, day, store_id: store }, { sales: hall ? val("sales") : null, teams: hall ? val("teams") : null, foreign_teams: hall ? total : null, purchase: hall ? null : val("purchase"), detail, files: f.files }), "보고를 올렸어요.");
     setBusy(false); if (done) { try { localStorage.removeItem(key); } catch { /* 없어도 된다 */ } onSaved(day); }
   };
-  const read = f ? readNumbers(f.text, part) : {}, more = f ? [CUTS.some((k) => f.n[k]) && "카드·현금·배달", TIMES.some(([k]) => f.n[k]) && "시간대", NATIONS.some(([k]) => f.n["f_" + k]) && "외국인", BOOKS.some((b) => f.n[b.sum]) && "예약"].filter(Boolean).join(", ") : "";
-  return <Sheet label={`${PART[part]} 보고 쓰기`} onClose={onClose}><header className="head sm"><h1>{a.stores.find((s) => s.id === store)?.name} {PART[part]} 보고</h1><button onClick={onClose}>닫기</button></header>
+  // 글에서 읽었으면 칸 대신 읽은 값만 보여주고, 다를 때만 고치게 한다
+  const read = f ? readNumbers(f.text, part) : {}, seen = !fix && !!f && (hall ? !!read.sales && !!read.teams && !!f.n.sales && !!f.n.teams : !!read.purchase && !!f.n.purchase);
+  const told = f ? [f.n.sales && `매출 ${won(+f.n.sales)}`, f.n.teams && `${f.n.teams}팀`, f.n.purchase && `사입 ${won(+f.n.purchase)}`, f.n.bookToday && `오늘 예약 ${f.n.bookToday}건`, f.n.bookNext && `내일 예약 ${f.n.bookNext}건`, NATIONS.some(([k]) => read["f_" + k]) && `외국인 ${NATIONS.reduce((t, [k]) => t + Number(f.n["f_" + k] || 0), 0)}팀`].filter((x): x is string => !!x) : [];
+  const more = f ? [CUTS.some((k) => f.n[k]) && "카드·현금·배달", TIMES.some(([k]) => f.n[k]) && "시간대", NATIONS.some(([k]) => f.n["f_" + k]) && "외국인", BOOKS.some((b) => f.n[b.sum]) && "예약"].filter(Boolean).join(", ") : "";
+  return <Sheet label={`${PART[part]} 보고 쓰기`} onClose={onClose}><header className="head sm"><div><h1>{a.stores.find((s) => s.id === store)?.name} {PART[part]} 보고</h1><label className="daypick">{fmtDay(day)}<input type="date" aria-label="날짜" disabled={!f || !!id} max={today()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label></div><button onClick={onClose}>닫기</button></header>
     {bad ? <p className="empty">불러오지 못했어요. 창을 닫고 다시 열어주세요.</p> : !f ? <p className="empty">불러오는 중</p> : <form className="form easy" onSubmit={submit}>
-      <label className="wide dayline">{fmtDay(day)} 보고<input type="date" aria-label="날짜" required disabled={!!id} max={today()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
-      <label className="wide">오늘 어땠나요?<textarea rows={8} maxLength={12000} placeholder={"쓰던 보고 글을 그대로 붙여넣어도 되고, 짧게 써도 돼요." + (hall ? "\n매출, 팀 수, 예약은 글에서 읽어서 채워요." : "\n사입 금액은 글에서 읽어서 채워요.")} value={f.text} onChange={(e) => write(e.target.value)} /></label>
+      <label className="wide">오늘 어땠나요?<textarea rows={8} maxLength={12000} placeholder="쓰던 보고 글을 그대로 붙여넣어도 되고, 짧게 써도 돼요." value={f.text} onChange={(e) => write(e.target.value)} /></label>
       {!f.text.trim() && <button type="button" className="link wide left0" onClick={() => write(FRAME[part])}>양식 넣기</button>}
-      {hall ? <>{N({ k: "sales", label: "총 매출(원)", req: true })}{N({ k: "teams", label: "팀 수(건)", req: true })}</> : N({ k: "purchase", label: "오늘 사입(원)" })}
-      {Object.keys(read).length > 0 && <p className="hint wide">글에서 읽은 숫자: {[f.n.sales && `매출 ${won(+f.n.sales)}`, f.n.teams && `${f.n.teams}팀`, f.n.purchase && `사입 ${won(+f.n.purchase)}`, f.n.bookToday && `오늘 예약 ${f.n.bookToday}건`, f.n.bookNext && `내일 예약 ${f.n.bookNext}건`, NATIONS.some(([k]) => read["f_" + k]) && `외국인 ${NATIONS.reduce((t, [k]) => t + Number(f.n["f_" + k] || 0), 0)}팀`].filter(Boolean).join(", ")}. 다르면 고쳐주세요.</p>}
+      {seen ? <div className="readout wide"><span>{told.map((x) => <em key={x} className="tag">{x}</em>)}</span><button type="button" className="link" onClick={() => setFix(true)}>고치기</button></div>
+        : hall ? <>{N({ k: "sales", label: "총 매출(원)", req: true })}{N({ k: "teams", label: "팀 수(건)", req: true })}</> : N({ k: "purchase", label: "오늘 사입(원)" })}
       <Attach dir={`store/${store}`} uid={a.me.id} list={f.files} onChange={(files) => set({ ...f, files })} label="사진·파일 붙이기" />
-      <More title="더 적기" sum={more ? `${more} 있음` : hall ? "카드, 현금, 예약, 외국인 (안 적어도 돼요)" : "링크 (안 적어도 돼요)"}>
+      {(hall || (f.links?.length ?? 0) > 0) && <More title="더 적기" sum={more ? `${more} 있음` : "카드, 현금, 예약, 외국인, 링크 (안 적어도 돼요)"}>
         {hall && <><p className="hint wide">매출 나눠 적기</p>{N({ k: "card", label: "카드" })}{N({ k: "cash", label: "현금" })}{N({ k: "delivery", label: "배달" })}{TIMES.map(([k, n]) => N({ k, label: n }))}
           <p className="hint wide">예약</p>{BOOKS.map((b) => <Fragment key={b.sum}>{N({ k: b.sum, label: `${b.name}(건)` })}{N({ k: b.people, label: "인원(명)" })}</Fragment>)}
           <p className="hint wide">외국인 팀 수</p>{NATIONS.map(([k, n]) => N({ k: "f_" + k, label: n }))}</>}
-        <AddLink list={f.links ?? []} onChange={(links) => set({ ...f, links })} /></More>
+        <AddLink list={f.links ?? []} onChange={(links) => set({ ...f, links })} /></More>}
       <button className="main wide" disabled={busy || (!hall && !f.text.trim() && !f.files.length && !f.n.purchase)}>{busy ? "올리는 중" : id ? "고친 내용 올리기" : "올리기"}</button></form>}</Sheet>;
 }
 function More({ title, sum, children }: { title: string; sum: string; children: React.ReactNode }) {
@@ -140,7 +142,7 @@ function More({ title, sum, children }: { title: string; sum: string; children: 
 
 /** 본사 보고: 아침에 할 일을 적고, 끝나면 체크하고 한 줄 남긴다. 플로우에 쓰던 출근·퇴근보고를 붙여넣어도 된다 */
 function MyWork({ day }: { day: string }) {
-  const a = useApp(), uid = a.me.id, now = day === today(), [r, setR] = useState<Report | null>(), [items, setItems] = useState<Item[]>([]), [note, setNote] = useState(""), [text, setText] = useState(""), [files, setFiles] = useState<Attached[]>([]), [links, setLinks] = useState<string[]>([]), [prev, setPrev] = useState<Item[]>([]), [busy, setBusy] = useState(false), [at, setAt] = useState<number | null>(null), [say, setSay] = useState(""), rid = useRef<number | null>(null), line = useRef(Promise.resolve(true));
+  const a = useApp(), uid = a.me.id, now = day === today(), [r, setR] = useState<Report | null>(), [items, setItems] = useState<Item[]>([]), [note, setNote] = useState(""), [text, setText] = useState(""), [files, setFiles] = useState<Attached[]>([]), [links, setLinks] = useState<string[]>([]), [prev, setPrev] = useState<Item[]>([]), [busy, setBusy] = useState(false), [at, setAt] = useState<number | null>(null), [say, setSay] = useState(""), [link, setLink] = useState(false), rid = useRef<number | null>(null), line = useRef(Promise.resolve(true));
   useEffect(() => { let on = true; Promise.all([myWork(uid, day), now ? myWork(uid, day, true) : null]).then(([x, p]) => { if (!on) return; setR(x); rid.current = x?.id ?? null; setItems(x?.detail.items ?? []); setNote(String(x?.detail.note ?? "")); setFiles(x?.files ?? []); setLinks(x?.detail.links ?? []); setPrev((p?.detail.items ?? []).filter((i) => !i.done)); }, () => on && setR(null)); return () => { on = false; }; }, [uid, day, now]);
   /** 여러 번 누르거나 파일을 여럿 올려도 순서대로 저장한다 */
   const save = (l: Item[], fs = files, ls = links) => {
@@ -161,7 +163,7 @@ function MyWork({ day }: { day: string }) {
     {left.length > 0 && <button disabled={busy} onClick={() => void save([...items, ...left])}>지난번에 못 끝낸 {left.length}개 가져오기</button>}
     <form className={items.length ? "say gap" : "easy first"} onSubmit={async (e) => { e.preventDefault(); const l = readWork(text); if (l.length && await save(mergeWork(items, l))) { setText(""); setAt(null); } }}><textarea rows={items.length ? 2 : 6} aria-label="할 일" placeholder={items.length ? "더할 일이나 퇴근보고 글을 붙여넣어요" : "오늘 할 일을 한 줄에 하나씩 적어요.\n쓰던 출근보고, 퇴근보고를 그대로 붙여넣어도 돼요."} value={text} onChange={(e) => setText(e.target.value)} /><button className="main" disabled={busy || !text.trim()}>{items.length ? "더하기" : "올리기"}</button></form>
     <div className="gap"><Attach dir={`work/${uid}`} uid={uid} list={files} label="사진·파일 붙이기" onChange={setFiles} onDone={(l) => void save(items, l)} /></div>
-    <Fold title="링크" sum={links.length ? `${links.length}개` : "시트, 문서, 블로그 주소"} open={links.length > 0}><AddLink list={links} onChange={(l) => { setLinks(l); void save(items, files, l); }} /></Fold>
+    {links.length > 0 || link ? <div className="gap"><AddLink list={links} onChange={(l) => { setLinks(l); void save(items, files, l); }} /></div> : <button type="button" className="link" onClick={() => setLink(true)}>링크 붙이기</button>}
     {note && <Long text={note} />}
     {r && r.id > 0 && <button className="link" onClick={() => { location.hash = `#/reports/${r.id}`; }}>올라간 보고와 댓글 보기</button>}</section>;
 }

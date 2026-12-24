@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { askShoot, loadDetail, markRead, patchTask, removeTask, loadCards, taskDoers, type Doer, saveForm, saveMemo, saveTask, send, stepTask, uploadDesign, say, type Channel, type Detail, type MenuItem, type Task } from "../api";
-import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, fromLocal, isLate, KIND, manages, myCompanies, askedOf, doerOf, nameOf, orderWord, place, PRIORITY, stampOf, STATUS, telText, today, toLocal, useApp, whoIs, won } from "../lib";
+import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, fromLocal, isLate, KIND, manages, myCompanies, askedOf, doerOf, nameOf, orderWord, place, PRIORITY, stampOf, stateOf, STATUS, telText, today, toLocal, useApp, whoIs, won } from "../lib";
 import { Fold, Long, Notice, Picture, Sheet, Tag, useDrop } from "../ui";
 import { answersOf, formOf, FORMS, itemText, MAKES, makesOf, readForm, SHORT, split, titleOf, type Answers } from "../forms";
 import { storeIn } from "../boards";
 import { TaskApprove } from "../approve";
 import { MenuText } from "./MenuText";
 import { Marks } from "../marks";
+import { TaskActs } from "./Change";
 import { useOrder } from "../order";
 import { PayAction } from "./More";
 import { ShareFinal } from "./Finals";
@@ -20,16 +21,17 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
   const chans = channelsOf(a, t), judge = manages(a), store = r.side === "store";
   return (
     <Sheet label={t.title} onClose={onClose}>
-      <header className="head sm"><div><Tag t={t} />{t.priority > 0 && <em className={`tag ${t.priority === 2 ? "hot" : ""}`}>{PRIORITY[t.priority]}</em>}{t.ordered && <em className="tag lilac">{orderWord(a, t)}</em>}<em className={`tag t${t.status}`}>{STATUS[t.status]}</em><h1>{t.title}</h1></div><button onClick={onClose}>닫기</button></header>
+      <header className="head sm"><div><Tag t={t} />{t.priority > 0 && <em className={`tag ${t.priority === 2 ? "hot" : ""}`}>{PRIORITY[t.priority]}</em>}{t.ordered && <em className="tag lilac">{orderWord(a, t)}</em>}<em className={`tag t${t.status}`}>{stateOf(t)}</em><h1>{t.title}</h1></div><button onClick={onClose}>닫기</button></header>
       <p className="sumline">{place(a, t)} · <span className={isLate(t) ? "late" : ""}>마감 {fmtDay(t.due)}</span>{t.visit_at && ` · 촬영·방문 ${fmtTime(t.visit_at)}`}</p>
       <p className="hint">{askedOf(a, t)}<br />{stampOf(t.created_at, t.edited_at)}</p>
-      {canMove(a, t) && !t.ordered && <div className="seg four" role="group" aria-label="진행 상태">{STATUS.map((s, i) => <button key={s} aria-pressed={t.status === i} disabled={!judge && (i === 3 || t.status === 3)} onClick={() => a.run(() => patchTask(t.id, { status: i }), `‘${s}’로 바꿨어요.`)}>{s}</button>)}</div>}
+      {canMove(a, t) && !t.ordered && !t.cancelled && <div className="seg four" role="group" aria-label="진행 상태">{STATUS.map((s, i) => <button key={s} aria-pressed={t.status === i} disabled={!judge && (i === 3 || t.status === 3)} onClick={() => a.run(() => patchTask(t.id, { status: i }), `‘${s}’로 바꿨어요.`)}>{s}</button>)}</div>}
+      <TaskActs t={t} shoot={!!d?.shoot && d.shoot.state !== "shot"} />
       <TaskApprove t={t} />
       <Marks kind="task" id={t.id} author={t.created_by} priority={t.priority} />
       {bad && <p className="empty">자세한 내용을 불러오지 못했어요. <button onClick={() => void load()}>다시 시도</button></p>}
       {!d && !bad && <p className="empty">불러오는 중</p>}
       {d && <>
-        {t.ordered && <Steps key={t.id + "/" + t.status} t={t} d={d} reload={load} />}
+        {t.ordered && !t.cancelled && <Steps key={t.id + "/" + t.status} t={t} d={d} reload={load} />}
         {d.shoot && <ShootPlanBox key={d.shoot.updated_at} t={t} p={d.shoot} pics={d.photos.filter((p) => p.slot === "food").length} reload={load} />}
         <Fold title="기본 내용" sum={`담당 ${doerOf(a, t)}`}>
           <dl><dt>담당</dt><dd>{doerOf(a, t)}{!t.assignee && r.see_design && !t.ordered && <button onClick={() => a.run(() => patchTask(t.id, { assignee: a.me.id, status: 1 }), "내 작업으로 가져왔어요.")}>내가 할게요</button>}</dd><dt>요청한 사람</dt><dd>{whoIs(a, t.created_by, t.store_id)}</dd></dl>

@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect } from "react";
 import type { Approval, Base, Channel, Note, Part, ReportRow, Room, Signup, Task, Topic, Waiting } from "./api";
 
 export const STATUS = ["요청", "진행 중", "확인 대기", "완료"];
+/** 취소한 일도 상태는 완료와 같은 자리에 있어서 이름만 다르게 보인다 */
+export const stateOf = (t: Pick<Task, "status" | "cancelled">) => (t.cancelled ? "취소됨" : STATUS[t.status]);
 export const COST = ["승인 대기", "지급 대기", "지급 완료"];
 export const PRIORITY = ["보통", "중요", "긴급"];
 export const KIND: Record<string, string> = { influencer: "먹스타·인플루언서", trial: "샤오홍슈·체험단", ad: "광고", content: "콘텐츠", design: "디자인", sales: "영업", settle: "정산·서류", etc: "보고·기타" };
@@ -51,6 +53,8 @@ export const place = (a: Base, t: Task) => (t.store_id ? a.stores.find((s) => s.
 export const isLate = (t: Task) => t.status < 3 && !!t.due && t.due < today();
 export const manages = (a: Base) => a.role.see_all || a.role.see_company;
 export const canMove = (a: Base, t: Task) => manages(a) || (a.role.see_design && t.kind === "design") || t.assignee === a.me.id;
+/** 취소·날짜 변경: 담당 마케터와 대표·팀장은 끝나기 전까지, 요청한 사람은 시작하기 전까지 (서버도 같은 규칙) */
+export const mayDrop = (a: Base, t: Task) => t.status < 3 && (manages(a) || (t.created_by === a.me.id && t.status === 0));
 export const byDue = (x: Task, y: Task) => (x.due ?? "9").localeCompare(y.due ?? "9") || y.priority - x.priority;
 /** 내가 볼 수 있는 회사. 매장 사람은 없음 */
 export const myCompanies = (a: Base) => (a.role.see_all ? a.companies : a.companies.filter((c) => a.memberCompanies.some((x) => x.member_id === a.me.id && x.company_id === c.id)));

@@ -1,17 +1,24 @@
 import { useEffect, useState } from "react";
 import { findReport, loadBoards, loadNumbers, loadSky, saveReport, type Board, type Numbers, type ReportDetail, type Sky } from "../api";
 import { addDays, APPS, BOOKS, fmtDay, man, NUMBERS, today, useApp, VIA, won } from "../lib";
-import { heads, must, skyOf, srcSum, type Book as Booked } from "../boards";
+import { heads, lunch, must, skyOf, srcSum, type Book as Booked } from "../boards";
 import { usePlan } from "../plan";
-import { Fold, Sheet } from "../ui";
+import { Sheet } from "../ui";
 import { PlanRow } from "./Calendar";
-import { Guests } from "./Shops";
 
 /** 지난주 같은 요일과의 차이: 금액과 증감률 */
 export function Diff({ now, was, short }: { now: number | null; was: number | null; short?: boolean }) {
   if (now === null || !was) return null;
   const d = now - was, sign = d > 0 ? "+" : "", p = Math.round(d / was * 100);
   return <span className={`diff ${d < 0 ? "down" : "up"}`}>{!short && "지난주보다 "}{sign}{Math.abs(d) < 1e4 ? won(d) : man(d)} ({sign}{p}%)</span>;
+}
+
+export type Sold = { s: Store; total: number; was: number | null; id?: number; wip?: boolean; /** 카드·현금·배달 */ parts?: string };
+/** 매장별 매출을 1위부터. 금액과 지난주 같은 요일 대비 증감이 함께 보이고, 보고가 있는 매장은 누르면 열린다. top만큼만 먼저 보인다 */
+export function SalesRank({ l, sky, top = 99 }: { l: Sold[]; sky?: Sky; top?: number }) {
+  const [all, setAll] = useState(false), r = [...l].sort((x, y) => y.total - x.total), max = Math.max(r[0]?.total ?? 1, 1);
+  return <><ol className="rank">{r.slice(0, all ? undefined : top).map((x, i) => <li key={x.s.id}><b>{i + 1}<span className="sr">위</span></b><span>{x.id ? <button className="link" onClick={() => { location.hash = `#/reports/${x.id}`; }}>{x.s.name}</button> : x.s.name}{x.wip && <em className="tag">집계 중</em>}<SkyLine sky={sky} name={x.s.name} /><i style={{ width: `${x.total / max * 100}%` }} />{x.parts && <small className="parts">{x.parts}</small>}</span><span className="won">{won(x.total)}{x.wip ? null : x.was ? <Diff now={x.total} was={x.was} short /> : <small className="off">지난주 자료 없음</small>}</span></li>)}</ol>
+    {r.length > top && <button type="button" className="link" aria-expanded={all} onClick={() => setAll(!all)}>{all ? `${top}위까지만 보기` : `${r.length}위까지 모두 보기`}</button>}</>;
 }
 
 /** 매장 이름 옆 날씨: 오전 ☀️ -2° 오후 🌧️ 비 5° */
@@ -84,17 +91,19 @@ export function Overview({ day, stores, n, onQuick }: { day: string; stores: Sto
   const books = stores.map((s) => ({ s, k: book(s.id) })), bsum = (k: string) => books.reduce((t, x) => t + (x.k ? num(x.k.d[k === "sum" ? x.k.b.sum : k === "people" ? x.k.b.people : x.k.b.pre + k]) ?? 0 : 0), 0), via = VIA.filter(([k]) => bsum(k) > 0);
   const shoots = plan.filter((x) => x.type === "visit" && (!kind || x.kind === kind)), first = shoots.filter((x) => x.day === day), days = [...new Set(shoots.map((x) => x.day))];
   const list = (s: string) => [...((boards.find((x) => x.kind === "book" && x.day === day && x.store_id === s)?.data as unknown as Booked | undefined)?.rows ?? [])].sort((x, y) => x.t.localeCompare(y.t));
+  const ranked = sales.flatMap(({ s, c, w }): Sold[] => (c?.total == null ? [] : [{ s, total: c.total, was: w?.total ?? null, id: c.id, wip: c.wip, parts: ([["카드", c.card], ["현금", c.cash], ["배달", c.delivery]] as const).filter(([, v]) => v).map(([k, v]) => `${k} ${man(v!)}`).join(" · ") }])), quiet = sales.filter((x) => x.c?.total == null);
   const money = (v: number | null | undefined) => (v == null ? <span className="soft">-</span> : hq ? man(v) : won(v));
   return <>
     {hq && <div className="tiles see">{sell && <div className="tile lilac"><span>{fmtDay(sday)} 매출</span><strong className="mid">{man(tot("total"))}</strong><small>{both.length > 0 && <Diff now={bnow} was={bwas} />}카드 {man(tot("card"))} · 현금 {man(tot("cash"))} · 배달 {man(tot("delivery"))}</small></div>}
       {guests && <div className="tile sky"><span>{fmtDay(day)} 예약</span><strong className="mid">{bsum("sum")}건</strong><small>{via.map(([k, name]) => `${name} ${bsum(k)}`).join(" · ") || "경로별 숫자 없음"}</small></div>}
       {film && <div className="tile peach"><span>{fmtDay(day)} 촬영</span><strong className="mid">{first.length}건</strong><small>{first.slice(0, 3).map((x) => `${x.at} ${x.title}`).join(", ") || "예정된 촬영이 없어요"}</small></div>}</div>}
-    {sell && <section className="panel"><div className="secthead"><h2>매출 <small className="off">{fmtDay(sday)}{sday !== day && " · 오늘 것은 아직이에요"}</small></h2>{onQuick && stores.map((s) => <button key={s.id} onClick={() => onQuick(s.id)}>{stores.length > 1 ? `${s.name} ` : ""}숫자 적기</button>)}</div>
-      <table className="sheetlike cash"><thead><tr><th>매장</th><th>카드</th><th>현금</th><th>배달</th><th>합계</th></tr></thead>
+    {sell && <section className="panel"><div className="secthead"><h2>{stores.length > 1 ? "매출 순위" : "매출"} <small className="off">{fmtDay(sday)}{sday !== day && " · 오늘 것은 아직이에요"}</small></h2>{onQuick && stores.map((s) => <button key={s.id} onClick={() => onQuick(s.id)}>{stores.length > 1 ? `${s.name} ` : ""}숫자 적기</button>)}</div>
+      {stores.length > 1 ? <>{ranked.length ? <SalesRank l={ranked} sky={sky[sday]} /> : <p className="empty">아직 올라온 매출이 없어요.</p>}{ranked.length > 0 && quiet.length > 0 && <p className="hint">아직 없는 매장: {quiet.map((x) => x.s.name).join(", ")}</p>}</>
+        : <table className="sheetlike cash"><thead><tr><th>매장</th><th>카드</th><th>현금</th><th>배달</th><th>합계</th></tr></thead>
         <tbody>{sales.map(({ s, c, w }) => <tr key={s.id}><td>{c?.id ? <button className="link" onClick={() => { location.hash = `#/reports/${c.id}`; }}>{s.name}</button> : s.name}<SkyLine sky={sky[sday]} name={s.name} />{c?.wip && c.total !== null && <small>집계 중</small>}{c?.id === 0 && <small>총매출만 있어요</small>}{c?.apps && <small>{c.apps}</small>}</td><td data-l="카드">{money(c?.card)}</td><td data-l="현금">{money(c?.cash)}</td><td data-l="배달">{money(c?.delivery)}</td><td><b>{money(c?.total)}</b>{c?.total != null && !c.wip && (w?.total != null ? <Diff now={c.total} was={w.total} short /> : <small>지난주 자료 없음</small>)}</td></tr>)}</tbody>
-        {stores.length > 1 && <tfoot><tr><td>합계</td><td data-l="카드">{money(tot("card"))}</td><td data-l="현금">{money(tot("cash"))}</td><td data-l="배달">{money(tot("delivery"))}</td><td>{money(tot("total"))}{both.length > 0 && <Diff now={bnow} was={bwas} short />}</td></tr></tfoot>}</table>{Object.keys(sky[sday] ?? {}).length > 0 && <p className="hint">날씨는 매장에서 가까운 공항(김포·성남·오산)에서 잰 값이에요. 오전은 6~12시, 오후는 12시 이후예요.</p>}{both.length > 0 && <p className="hint">합계 아래 숫자는 지난주 같은 요일({fmtDay(week)})과의 차이예요.{both.length < sales.filter((x) => x.c?.total != null).length && ` 맨 아래 합계는 양쪽 자료가 있는 ${both.length}곳만 비교했어요.`}</p>}</section>}
+      </table>}{Object.keys(sky[sday] ?? {}).length > 0 && <p className="hint">날씨는 매장에서 가까운 공항(김포·성남·오산)에서 잰 값이에요. 오전은 6~12시, 오후는 12시 이후예요.</p>}{both.length > 0 && <p className="hint">금액 아래 숫자는 지난주 같은 요일({fmtDay(week)})과의 차이예요.{hq && both.length < ranked.length && ` 위 합계는 양쪽 자료가 있는 ${both.length}곳만 비교했어요.`}</p>}</section>}
     {guests && <section className="panel"><h2>예약 <small className="off">{fmtDay(day)}</small></h2>
-      {books.some((x) => x.k) ? <div className="list">{books.filter((x) => x.k || !hq).map(({ s, k }) => { const l = list(s.id), big = must(l).length; return l.length > 0 ? <Fold key={s.id} title={s.name} sum={`${l.length}팀 ${heads(l)}명${big ? ` · 챙길 손님 ${big}팀` : ""}`} open={!hq}><Guests l={l} /></Fold>
+      {books.some((x) => x.k) ? <div className="list">{books.filter((x) => x.k || !hq).map(({ s, k }) => { const l = list(s.id), big = must(l).length; return l.length > 0 ? <button key={s.id} className="row" onClick={() => { location.hash = `#/shops/book-${day}-${s.id}`; }}><span className="rowt"><b>{s.name}</b><small>점심 {l.filter(lunch).length}팀 · 저녁 {l.filter((r) => !lunch(r)).length}팀{big > 0 && ` · 챙길 손님 ${big}팀`}</small></span><b className="num">{l.length}팀 {heads(l)}명</b></button>
         : <div key={s.id} className="row still"><span className="rowt"><b>{s.name}</b>{k ? <Bookings d={k.d} b={k.b} /> : <small>아직 들어온 예약이 없어요</small>}</span>{k?.old && <small className="at">전날 보고 기준</small>}</div>; })}</div> : <p className="empty">아직 들어온 예약이 없어요.</p>}
       {hq && books.some((x) => x.k) && books.some((x) => !x.k) && <p className="hint">아직 안 들어온 매장: {books.filter((x) => !x.k).map((x) => x.s.name).join(", ")}</p>}</section>}
     {film && <section className="panel"><div className="secthead"><h2>{a.role.see_design ? "촬영" : "촬영·방문"} <small className="off">{fmtDay(day)}부터 7일</small></h2><div className="chips" role="group" aria-label="촬영 종류">{!a.role.see_design && [["", "모두"], ["influencer", "먹스타"], ["trial", "샤오홍슈"]].map(([k, name]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{name}</button>)}{hq && a.role.can_create && !a.role.see_design && <button onClick={() => a.create({ kind: kind || "influencer" })}>촬영 추가</button>}</div></div>

@@ -48,7 +48,56 @@ select pg_temp.be('마2'); select pg_temp.is('안 보이는 보고 승인도 안
 select pg_temp.be('대표'); select public.decide_approval('report',pg_temp.rp(),true) \g /dev/null
 select pg_temp.be('점장'); update public.reports set sales=2000 where id=pg_temp.rp(); select pg_temp.is('보고를 고치면 승인이 풀림',pg_temp.st('report',pg_temp.rp()),null::text);
 
+-- 요청 취소
+select pg_temp.be('점장'); select public.ask_approval('report',pg_temp.rp()) \g /dev/null
+select pg_temp.be('팀장'); select pg_temp.no('요청 안 한 사람은 승인 요청 취소 불가',$$select public.cancel_approval('report',pg_temp.rp())$$);
+select pg_temp.be('점장'); select public.cancel_approval('report',pg_temp.rp()) \g /dev/null
+select pg_temp.is('승인 요청 취소됨',pg_temp.st('report',pg_temp.rp()),null::text); select pg_temp.no('없는 요청 취소 불가',$$select public.cancel_approval('report',pg_temp.rp())$$);
+select public.ask_approval('report',pg_temp.rp()) \g /dev/null
+select pg_temp.be('대표'); select public.decide_approval('report',pg_temp.rp(),true) \g /dev/null
+select pg_temp.be('점장'); select pg_temp.no('답이 온 요청은 취소 불가',$$select public.cancel_approval('report',pg_temp.rp())$$);
+select pg_temp.be('마1'); select public.save_task('{"company_id":"jhk","kind":"ad","title":"거둘비용","cost":{"amount":7000}}') \g /dev/null
+select public.cancel_approval('cost',pg_temp.nt('거둘비용')) \g /dev/null
+select pg_temp.is('비용 요청을 거두면 금액도 없음',(select count(*) from public.task_costs where task_id=pg_temp.nt('거둘비용')),0::bigint); select pg_temp.is('비용 승인도 없음',pg_temp.st('cost',pg_temp.nt('거둘비용')),null::text);
+select pg_temp.be('점장'); select public.save_task(jsonb_build_object('store_id',pg_temp.sid('대목'),'kind','design','title','거둘디자인','due','2027-01-05','assignee',pg_temp.uid('디둘'),'brief','{}'::jsonb)) \g /dev/null
+select public.move_task(pg_temp.nt('거둘디자인'),'2027-01-08',null,pg_temp.uid('디둘')) \g /dev/null
+select pg_temp.is('요청한 매장은 시작 전에 마감을 바꿈',(select due from public.tasks where title='거둘디자인'),'2027-01-08'::date);
+select pg_temp.no('요청한 매장은 담당을 못 바꿈',$$select public.move_task(pg_temp.nt('거둘디자인'),'2027-01-08',null,null)$$);
+select pg_temp.be('디둘'); select pg_temp.no('받은 사람은 취소 불가',$$select public.cancel_task(pg_temp.nt('거둘디자인'))$$); select pg_temp.no('받은 사람은 마감 변경 불가',$$select public.move_task(pg_temp.nt('거둘디자인'),'2027-02-01',null,pg_temp.uid('디둘'))$$);
+select pg_temp.no('취소 표시 직접 고치기 불가',$$update public.tasks set cancelled_at=now() where title='거둘디자인'$$);
+select pg_temp.be('점장'); select public.cancel_task(pg_temp.nt('거둘디자인')) \g /dev/null
+select pg_temp.is('취소는 지우지 않고 남음',(select status||'|'||(cancelled_at is not null) from public.tasks where title='거둘디자인'),'3|true'); select pg_temp.no('두 번 취소 불가',$$select public.cancel_task(pg_temp.nt('거둘디자인'))$$);
+select public.restore_task(pg_temp.nt('거둘디자인')) \g /dev/null
+select pg_temp.is('되살리면 요청으로',(select status||'|'||(cancelled_at is null) from public.tasks where title='거둘디자인'),'0|true');
+select pg_temp.be('디둘'); update public.tasks set status=1 where title='거둘디자인'; select pg_temp.be('점장'); select pg_temp.no('시작한 요청은 매장이 취소 불가',$$select public.cancel_task(pg_temp.nt('거둘디자인'))$$);
+select pg_temp.be('마2'); select pg_temp.no('다른 회사 마케터 취소 불가',$$select public.cancel_task(pg_temp.nt('거둘디자인'))$$);
+select pg_temp.be('마1'); select public.move_task(pg_temp.nt('거둘디자인'),'2027-01-09',null,null) \g /dev/null
+select public.ask_approval('task',pg_temp.nt('거둘디자인')) \g /dev/null
+select public.cancel_task(pg_temp.nt('거둘디자인')) \g /dev/null
+select pg_temp.is('담당 마케터는 진행 중에도 취소',(select status||'|'||due from public.tasks where title='거둘디자인'),'3|2027-01-09'); select pg_temp.is('승인 요청도 함께 빠짐',pg_temp.st('task',pg_temp.nt('거둘디자인')),null::text);
+
+-- 일정 취소
+reset role; create function pg_temp.eon(d date) returns boolean language sql security definer as $$ select private.event_on(e,d) from public.events e where e.title='거둘회의' $$;
+select pg_temp.be('마1'); create temp table ev as select public.save_event(jsonb_build_object('kind','meeting','title','거둘회의','day','2027-03-01','repeat','week','companies',array['jhk'])) id; grant select on ev to authenticated;
+select public.cancel_event((select id from ev),'2027-03-08') \g /dev/null
+select pg_temp.is('반복에서 그날만 취소',pg_temp.eon('2027-03-01')::text||pg_temp.eon('2027-03-08')||pg_temp.eon('2027-03-15'),'truefalsetrue');
+select public.cancel_event((select id from ev),'2027-03-08',true) \g /dev/null
+select pg_temp.is('그날 되살림',pg_temp.eon('2027-03-08'),true);
+select pg_temp.be('디'); select pg_temp.no('만들지 않은 사람은 일정 취소 불가',$$select public.cancel_event((select id from ev))$$);
+select pg_temp.be('대표'); select public.cancel_event((select id from ev)) \g /dev/null
+select pg_temp.is('대표가 일정 취소, 알림 멈춤',pg_temp.eon('2027-03-01'),false); select pg_temp.no('두 번 취소 불가',$$select public.cancel_event((select id from ev))$$);
+
 -- 고친 시각
 select pg_temp.be('마1'); select public.save_task('{"company_id":"jhk","kind":"ad","title":"시각시험"}') \g /dev/null
 update public.tasks set status=1 where title='시각시험'; select pg_temp.is('상태만 바꾸면 고친 시각 없음',(select edited_at from public.tasks where title='시각시험'),null::timestamptz);
 update public.tasks set due='2027-05-05' where title='시각시험'; select pg_temp.is('마감을 바꾸면 고친 시각',(select edited_at is not null from public.tasks where title='시각시험'),true);
+
+-- 달 목표와 시험 알림
+select pg_temp.be('점장'); select public.save_goal(pg_temp.sid('대목'),'2027-03',50000000,28) \g /dev/null
+select pg_temp.is('점장이 자기 매장 목표',(select sales from public.store_goals where month='2027-03'),50000000::bigint);
+select pg_temp.no('다른 매장 목표 불가',$$select public.save_goal((select id from public.stores where name='스케줄 성수'),'2027-03',1000)$$);
+select pg_temp.no('목표 직접 쓰기 불가',$$insert into public.store_goals(store_id,month,sales) values(pg_temp.sid('대목'),'2027-04',1)$$);
+select pg_temp.be('대표'); select public.save_goal(pg_temp.sid('대목'),'2027-03',60000000) \g /dev/null
+select pg_temp.is('대표가 고침',(select sales from public.store_goals where month='2027-03'),60000000::bigint);
+select pg_temp.be('디'); select pg_temp.no('디자이너는 목표 불가',$$select public.save_goal(pg_temp.sid('대목'),'2027-03',1000)$$); select pg_temp.is('디자이너는 목표 안 보임',(select count(*) from public.store_goals),0::bigint);
+select pg_temp.is('시험 알림은 켠 기기 수',public.ping_me(),2);

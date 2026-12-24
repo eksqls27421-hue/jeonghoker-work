@@ -5,7 +5,7 @@ import { Fold, Page, Password } from "../ui";
 import { Install } from "./Install";
 import { DEMO } from "../demoMode";
 import { Papers } from "./Staff";
-import { pushOff, setPushOff } from "./Alerts";
+import { PingButton, pushOff, setPushOff } from "./Alerts";
 
 /** 내 정보, 비밀번호, 알림, 설치, 로그아웃을 한곳에. 관리자는 직원과 자동 연결로도 간다 */
 export function Settings() {
@@ -44,6 +44,6 @@ function Bell() {
     else { const p = await Notification.requestPermission(); setAllow(p); if (p === "granted" && await a.quick(registerPush, "이 기기로 알림을 보내드릴게요.")) { setPushOff(false); setOff(false); } }
     setBusy(false);
   };
-  return <section className="panel"><h2>알림</h2><p className="hint">{!can ? "이 브라우저에서는 알림을 켤 수 없어요. 아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요." : allow === "denied" ? "알림이 막혀 있어요. 휴대폰이나 브라우저 설정에서 이 어플의 알림을 허용해 주세요." : "새 대화, 업무, 지시와 요청 소식을 이 기기로 받아요. 대화방마다 끄는 것은 대화방 메뉴에 있어요."}</p>
-    {can && allow !== "denied" && <label className="ck"><input type="checkbox" role="switch" checked={on} disabled={busy || DEMO !== null} onChange={() => void flip()} />{on ? "이 기기 알림 켜짐" : "이 기기 알림 꺼짐"}</label>}</section>;
+  return <section className="panel"><h2>알림</h2><p className="hint">{!can ? "이 브라우저에서는 알림을 켤 수 없어요. 아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요." : allow === "denied" ? "알림이 막혀 있어요. 휴대폰이나 브라우저 설정에서 이 어플의 알림을 허용해 주세요." : "새 대화, 업무, 지시와 요청, 승인 결과, 일정 변경과 취소를 이 기기로 받아요. 컴퓨터는 크롬이나 앱이 켜져 있을 때 떠요. 대화방마다 끄는 것은 대화방 메뉴에 있어요."}</p>
+    {can && allow !== "denied" && <label className="ck"><input type="checkbox" role="switch" checked={on} disabled={busy || DEMO !== null} onChange={() => void flip()} />{on ? "이 기기 알림 켜짐" : "이 기기 알림 꺼짐"}</label>}{on && <PingButton />}</section>;
 }

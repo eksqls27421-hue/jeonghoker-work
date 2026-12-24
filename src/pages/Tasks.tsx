@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { atSpot, byDue, fmtDay, fmtTime, KIND, isLate, nameOf, place, spotOf, STATUS, useApp, myCompanies } from "../lib";
+import { atSpot, byDue, fmtDay, fmtTime, KIND, isLate, nameOf, place, spotOf, stateOf, STATUS, useApp, myCompanies } from "../lib";
 import { StoreTodos } from "./Boss";
 import { byFirst, taskRank } from "../marks";
 import { Excel } from "../excel";
@@ -18,7 +18,7 @@ export function Tasks() {
   ].map((g) => ({ ...g, top: Math.max(0, ...g.items.map((t) => taskRank(a, t))) })).sort((x, y) => y.top - x.top);
   const shown = groups.filter((g) => !spot || g.id === spot.replace("co:", "")), cur = shown.find((g) => g.id === store);
   return (
-    <Page title={hq ? "업무" : "우리 매장"} action={<div className="btns"><Excel name={hq ? "업무" : "우리 매장 업무"} cols={["매장·거래처", "종류", "제목", "진행", "담당", "요청한 사람", "올린 때", "마감", "촬영·방문", ...(pays ? ["금액", "받는 곳"] : [])]} rows={() => [...list].sort(byDue).map((t) => ({ id: String(t.id), name: t.title, sub: `${place(a, t)} · ${STATUS[t.status]} · 마감 ${fmtDay(t.due)}`, cells: [place(a, t), KIND[t.kind], t.title, STATUS[t.status], nameOf(a, t.assignee), nameOf(a, t.created_by), fmtTime(t.created_at), t.due ?? "", t.visit_at ? fmtTime(t.visit_at) : "", ...(pays ? [t.amount, t.payee ?? ""] : [])] }))} />{a.role.can_create && <button className="main" onClick={() => a.create(spotOf(spot))}>{hq ? "업무 추가" : "본사에 요청하기"}</button>}</div>}>
+    <Page title={hq ? "업무" : "우리 매장"} action={<div className="btns"><Excel name={hq ? "업무" : "우리 매장 업무"} cols={["매장·거래처", "종류", "제목", "진행", "담당", "요청한 사람", "올린 때", "마감", "촬영·방문", ...(pays ? ["금액", "받는 곳"] : [])]} rows={() => [...list].sort(byDue).map((t) => ({ id: String(t.id), name: t.title, sub: `${place(a, t)} · ${stateOf(t)} · 마감 ${fmtDay(t.due)}`, cells: [place(a, t), KIND[t.kind], t.title, stateOf(t), nameOf(a, t.assignee), nameOf(a, t.created_by), fmtTime(t.created_at), t.due ?? "", t.visit_at ? fmtTime(t.visit_at) : "", ...(pays ? [t.amount, t.payee ?? ""] : [])] }))} />{a.role.can_create && <button className="main" onClick={() => a.create(spotOf(spot))}>{hq ? "업무 추가" : "본사에 요청하기"}</button>}</div>}>
       <div className="filters"><input type="search" aria-label="검색" placeholder="제목, 매장, 거래처 검색" value={q} onChange={(e) => setQ(e.target.value)} /><StorePick value={spot} onChange={(v) => { setSpot(v); setStore(v ? v.replace("co:", "") : null); }} count={(v) => wide.filter((t) => t.status < 3 && atSpot(t, v)).length} />
         {hq && <div className="seg" role="group" aria-label="보는 방식"><button aria-pressed={view === "store"} onClick={() => setView("store")}>매장별</button><button aria-pressed={view === "status"} onClick={() => setView("status")}>진행별</button></div>}</div>
       <div className="chips" role="group" aria-label="업무 종류">{hq && <button aria-pressed={mine} onClick={() => setMine(!mine)}>내 담당만</button>}<button aria-pressed={!kind} onClick={() => setKind("")}>전체 {count("")}</button>{Object.entries(KIND).filter(([k]) => k === kind || pool.some((t) => t.kind === k)).map(([k, n]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{n} {count(k)}</button>)}</div>

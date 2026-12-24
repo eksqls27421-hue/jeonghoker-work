@@ -2,7 +2,7 @@ import type { Half, Sky, Store } from "./api";
 import { addDays, fmtDay, today, weekday } from "./lib";
 
 /** 예약 한 팀. n 이름, tel 연락처 뒷자리, q 요청 (30일 뒤 서버가 지운다) */
-export type Row = { t: string; p: number; n?: string; tel?: string; seat?: string; src?: "naver" | "catch" | "phone" | "etc"; q?: string; /** 손으로 더한 팀. 수집기가 새로 보내도 남는다 */ hand?: boolean };
+export type Row = { t: string; p: number; n?: string; tel?: string; seat?: string; src?: "naver" | "catch" | "phone" | "etc"; q?: string; /** 다녀간 횟수 */ v?: number; /** 노쇼 횟수 */ x?: number; /** 손으로 더한 팀. 수집기가 새로 보내도 남는다 */ hand?: boolean };
 export type Book = { rows: Row[]; asof?: string; cleared?: boolean };
 export const SRC: Record<string, string> = { naver: "네이버", catch: "캐치테이블", phone: "전화", etc: "그 밖" };
 export type Review = { src: "naver" | "google" | "catch" | "delivery" | "blog"; star: number | null; text: string; bad?: boolean; good?: boolean; sin?: boolean; /** 단 답글 */ ans?: string };
@@ -37,11 +37,11 @@ export function dueIn(text: string): string | null {
 
 // ── 예약 ─────────────────────────────────────────────
 const TAG: [string, string, RegExp][] = [["care", "응대 챙길 것", /유모차|휠체어|알레르기|알러지|임산부|임신|아기\s?의자|유아|비건|allerg|stroller|wheelchair/i], ["party", "생일·기념일", /생일|기념일|케이크|케익|프로포즈|돌잔치|환갑|birthday|anniversary/i], ["tree", "트리 자리", /트리|tree/i], ["view", "창가 자리", /창가|창문|뷰|테라스|window|terrace/i], ["photo", "분수·사진 자리", /분수|사진|포토|fountain|photo/i], ["quiet", "룸·조용한 자리", /조용|한적|룸|프라이빗|quiet|private/i]];
-export const TAGS: [string, string][] = [["big", "6인 이상 단체"], ...TAG.map(([k, n]) => [k, n] as [string, string]), ["etc", "그 밖의 요청"]];
-export function tagsOf(r: Row) { const l = TAG.filter(([, , x]) => r.q && x.test(r.q)).map(([k]) => k); if (r.p >= 6) l.unshift("big"); if (r.q && !l.some((k) => k !== "big")) l.push("etc"); return l; }
+export const TAGS: [string, string][] = [["big", "6인 이상 단체"], ...TAG.map(([k, n]) => [k, n] as [string, string]), ["warn", "노쇼 이력"], ["etc", "그 밖의 요청"]];
+export function tagsOf(r: Row) { const l = TAG.filter(([, , x]) => r.q && x.test(r.q)).map(([k]) => k); if (r.p >= 6) l.unshift("big"); if (r.x) l.push("warn"); if (r.q && !l.some((k) => k !== "big" && k !== "warn")) l.push("etc"); return l; }
 export const heads = (l: Row[]) => l.reduce((s, r) => s + r.p, 0);
 export const lunch = (r: Row) => r.t < "16:00";
-export const must = (l: Row[]) => l.filter((r) => tagsOf(r).some((k) => k === "big" || k === "care"));
+export const must = (l: Row[]) => l.filter((r) => tagsOf(r).some((k) => k === "big" || k === "care" || k === "warn"));
 export const hours = (l: Row[]) => { const h = [...new Set(l.map((r) => +r.t.slice(0, 2)))]; return h.length ? Array.from({ length: Math.max(...h) - Math.min(...h) + 1 }, (_, i) => Math.min(...h) + i).map((x) => ({ h: x, l: l.filter((r) => +r.t.slice(0, 2) === x) })) : []; };
 const byTime = (a: Row, b: Row) => a.t.localeCompare(b.t);
 export const srcSum = (l: Row[]) => Object.keys(SRC).map((k) => ({ k, n: l.filter((r) => (r.src ?? "etc") === k).length })).filter((x) => x.n);
