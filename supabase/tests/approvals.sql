@@ -132,3 +132,10 @@ select pg_temp.be('알바'); select pg_temp.no('알바는 못 붙임',$$select p
 select pg_temp.be('마1'); delete from public.task_clips where added_by=pg_temp.uid('점장'); delete from storage.objects where name like 'task/%/p.jpg'; select pg_temp.is('담당 마케터는 남이 붙인 것도 정리',pg_temp.nc('붙임공개'),'2/1');
 select pg_temp.no('30개까지',$$insert into public.task_clips(task_id,url) select pg_temp.ck('붙임공개'),'https://example.com/'||g from generate_series(1,29) g$$);
 reset role; set role anon; select pg_temp.no('로그인 없이 붙임 불가','select * from public.task_clips'); reset role;
+
+-- 회사마다 하루 보고 하나
+select pg_temp.be('마1'); insert into public.reports(part,day,detail) values('work',current_date-3,'{"co":"jhk","text":"a"}'),('work',current_date-3,'{"co":"wefun","text":"b"}'),('work',current_date-3,'{"items":[]}');
+select pg_temp.is('같은 날 회사별로 따로',(select count(*) from public.reports where author=auth.uid() and day=current_date-3),3::bigint);
+select pg_temp.no('같은 회사는 하루 하나',$$insert into public.reports(part,day,detail) values('work',current_date-3,'{"co":"jhk"}')$$);
+select pg_temp.no('이상한 회사 이름 불가',$$insert into public.reports(part,day,detail) values('work',current_date-3,'{"co":"<b>"}')$$);
+select pg_temp.no('30개 넘는 파일 불가',$$update public.reports set files=(select jsonb_agg(jsonb_build_object('path','work/'||auth.uid()||'/'||auth.uid()||'/'||g)) from generate_series(1,31) g) where author=auth.uid() and detail->>'co'='jhk'$$);

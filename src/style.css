@@ -195,3 +195,5 @@ fieldset.block{display:block}
 .feedbar{align-items:center;margin-bottom:12px}.feedbar .seg{flex:0 1 260px}.feedbar select,.feedbar input{width:auto;flex:0 1 auto}.missing{background:var(--rose);color:var(--ink);border-radius:14px;padding:10px 14px;max-width:760px}.older{width:100%;max-width:760px}.drafts{max-width:760px;background:var(--lemon)}.writebtn{min-height:50px;padding:0 22px;font-size:17px}.where{margin-bottom:12px}.where select{flex:1;min-width:0}.where .seg{flex:1}.paper{min-height:260px}.part h3{font-size:16px;margin:16px 0 4px}.part .pre{margin:0}.sendbar{position:sticky;bottom:0;background:var(--card);padding:10px 0 4px;border-top:1px solid var(--line)}.sendbar .hint{margin:0 0 8px}.sendbar .btns{flex-wrap:nowrap}.sendbar .btns .main{flex:1;min-height:52px;font-size:17px}
 .clipnote{color:var(--main);font-weight:600}.workn .files,.workn .links{margin:0}
 .dropzone>label.btn{display:inline-flex;width:auto;margin:0}
+.post .past{position:relative;z-index:1;margin-left:auto;font-weight:600;padding:4px 0 4px 10px}.byone{max-width:760px}.feedbar select{max-width:100%}
+@media(max-width:860px){.feedbar select{flex:1 1 40%;min-width:0}}

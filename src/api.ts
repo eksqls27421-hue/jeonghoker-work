@@ -298,7 +298,7 @@ export const createRoom = async (p_name: string, p_members: string[]) => ok(awai
 // ── 보고 ─────────────────────────────────────────────
 export type Part = "hall" | "kitchen" | "work";
 export type Item = { t: string; done?: boolean; /** 어떻게 됐는지 */ n?: string; /** 붙인 사진·파일. 파일은 그날 보고의 files에 있고 여기에는 path만 */ f?: string[]; /** 붙인 링크 */ l?: string[] };
-export type ReportDetail = { [k: string]: unknown; items?: Item[]; /** 매장 보고 글 전체. 이것이 있으면 voc에는 목록에 보일 한 줄만 있다 */ text?: string; /** 붙인 링크 주소 */ links?: string[]; foreign?: Record<string, number> };
+export type ReportDetail = { [k: string]: unknown; items?: Item[]; /** 매장 보고 글 전체. 이것이 있으면 voc에는 목록에 보일 한 줄만 있다 */ text?: string; /** 붙인 링크 주소 */ links?: string[]; /** 본사 보고: 어느 회사 보고인지 */ co?: string; foreign?: Record<string, number> };
 export type ReportRow = {
   id: number; part: Part; store_id: string | null; day: string; author: string; sales: number | null; teams: number | null; foreign_teams: number | null; purchase: number | null; last_week: number | null; month_sales: number | null; month_purchase: number | null;
   line: string; items: number | null; done: number | null; files: number; comments: number; last_comment: string | null; checked: boolean; checks: number; created_at: string;
@@ -323,11 +323,18 @@ export async function loadReport(id: number) {
   return report && { report, comments: ok(c) as Comment[], checks: (ok(k) as { member_id: string }[]).map((x) => x.member_id) };
 }
 export const findReport = async (part: Part, day: string, store: string) => ok(await db.from("reports").select(REPORT).eq("part", part).eq("day", day).eq("store_id", store).maybeSingle()) as Report | null;
-/** 내 하루 업무. before면 그 날보다 앞의 가장 최근 것 */
+/** 내 하루 본사 보고들. 회사마다 하나까지 있을 수 있다 */
+export const myWorks = async (uid: string, day: string) => ok(await db.from("reports").select(REPORT).eq("part", "work").eq("author", uid).eq("day", day).order("id")) as Report[];
+const holder = (l: Report[]) => l.find((x) => x.detail.items?.length) ?? l.find((x) => !x.detail.co) ?? l[0] ?? null;
+/** 할 일이 담긴 보고. before면 그 날보다 앞의 가장 최근 것 */
 export async function myWork(uid: string, day: string, before = false) {
-  const q = db.from("reports").select(REPORT).eq("part", "work").eq("author", uid);
-  return ok(await (before ? q.lt("day", day).order("day", { ascending: false }).limit(1) : q.eq("day", day)).maybeSingle()) as Report | null;
+  if (!before) return holder(await myWorks(uid, day));
+  const l = ok(await db.from("reports").select(REPORT).eq("part", "work").eq("author", uid).lt("day", day).order("day", { ascending: false }).limit(4)) as Report[]; return holder(l.filter((x) => x.day === l[0].day));
 }
+/** 이 회사 보고. 아직 회사를 안 적은 것(할 일만 적은 것)이 있으면 그것을 잇는다. 데이터베이스가 준비되기 전에는 하루에 하나뿐이다 */
+export async function workFor(uid: string, day: string, co: string) { const l = await myWorks(uid, day); return { mine: l.find((x) => (x.detail.co ?? "") === co) ?? l.find((x) => !x.detail.co) ?? (server.clip ? null : l[0] ?? null), items: holder(l)?.detail.items ?? [] }; }
+/** 한 사람이 쓴 보고, 최근 것부터 */
+export const loadBy = async (uid: string, n: number) => ok(await db.from("reports").select(REPORT).eq("author", uid).order("day", { ascending: false }).order("id", { ascending: false }).limit(n)) as Report[];
 export async function saveReport(id: number | null, key: { part: Part; day: string; store_id?: string }, v: Partial<Pick<Report, "sales" | "teams" | "foreign_teams" | "purchase" | "detail" | "files">>) {
   if (id) { await touch(db.from("reports").update(v).eq("id", id).select("id")); return id; }
   const r = await db.from("reports").insert({ ...key, ...v }).select("id").single();

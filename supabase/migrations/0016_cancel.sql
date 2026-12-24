@@ -118,7 +118,7 @@ begin
 end $$;
 
 -- 쓰다 만 보고. 본인만 보고, 올리거나 버리면 지운다
-create table public.report_drafts(member_id uuid not null default auth.uid() references public.members on delete cascade, key text not null check (key ~ '^(hall|kitchen|work)\|[0-9a-f-]{0,36}\|\d{4}-\d\d-\d\d$'),
+create table public.report_drafts(member_id uuid not null default auth.uid() references public.members on delete cascade, key text not null check (key ~ '^(hall|kitchen|work)\|[0-9a-z-]{0,36}\|\d{4}-\d\d-\d\d$'),
   body jsonb not null check (jsonb_typeof(body)='object' and pg_column_size(body)<60000), at timestamptz not null, primary key(member_id,key));
 alter table public.report_drafts enable row level security;
 create policy r on public.report_drafts for select to authenticated using (member_id=(select auth.uid()));
@@ -177,3 +177,8 @@ do $do$ declare n text; begin
   select conname into strict n from pg_constraint where conrelid='public.reports'::regclass and contype='c' and pg_get_constraintdef(oid) like '%jsonb_array_length(files)%';
   execute format('alter table public.reports drop constraint %I, add constraint reports_files_check check (jsonb_typeof(files)=''array'' and jsonb_array_length(files)<=30)',n);
 end $do$;
+
+-- 여러 회사를 맡은 사람은 하루에 회사마다 보고 하나. 어느 회사 보고인지는 detail.co에 있다
+drop index public.reports_author_day_idx;
+create unique index reports_author_day_co on public.reports(author,day,coalesce(detail->>'co','')) where part='work';
+alter table public.reports add constraint reports_co_check check (not detail ? 'co' or (part='work' and detail->>'co' ~ '^[a-z]{1,20}$'));

@@ -1,6 +1,6 @@
 import { Approve } from "../approve";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commentReport, loadDay, loadReport, loadReports, type Comment, type Report, type ReportRow } from "../api";
+import { commentReport, loadBy, loadDay, loadReport, loadReports, type Comment, type Report, type ReportRow } from "../api";
 import { addDays, BOOKS, fmtDay, fmtTime, homeDay, NATIONS, nameOf, PART, roleOf, stampOf, TEXTS, TIMES, today, useApp, won, type App } from "../lib";
 import { Bookings, Diff, splitSales } from "./Numbers";
 import { useStores } from "./Shops";
@@ -11,45 +11,53 @@ import { Files, Fold, LinkList, Long, Page, Picture, Sheet } from "../ui";
 import { Drafts, Write, type Target } from "./Write";
 
 const num = (v: unknown) => (typeof v === "number" ? v : null), STEP = 4;
-const nameFor = (a: App, x: Report) => (x.part === "work" ? `${nameOf(a, x.author)} 보고` : `${a.stores.find((s) => s.id === x.store_id)?.name ?? ""} ${PART[x.part]} 보고`);
+/** 어느 회사 보고인지. 적혀 있지 않으면 그 사람이 맡은 회사가 하나일 때만 안다 */
+const coOf = (a: App, x: Report) => { if (x.detail.co) return x.detail.co; const l = a.memberCompanies.filter((c) => c.member_id === x.author); return l.length === 1 ? l[0].company_id : ""; };
+const placeOf = (a: App, x: Report) => (x.part === "work" ? a.companies.find((c) => c.id === coOf(a, x)) : a.stores.find((s) => s.id === x.store_id))?.name ?? "";
+const nameFor = (a: App, x: Report) => `${[placeOf(a, x), nameOf(a, x.author)].filter(Boolean).join(" - ")}${x.part === "work" ? "" : " " + PART[x.part]} 보고`;
 /** 카드에 보일 앞부분: 쓴 글, 없으면 예전 칸의 글이나 할 일 목록 */
 const wordsOf = ({ part, detail: d }: Report) => (d.text || (part === "work" ? [(d.items ?? []).map((i) => `${i.done ? "✅" : "▫️"} ${i.t}`).join("\n"), String(d.note ?? "")].filter(Boolean).join("\n") : TEXTS[part].filter(([k]) => d[k]).map(([k, n]) => `${n}: ${d[k]}`).join("\n"))).replace(/\n\s*\n+/g, "\n").trim();
 
 /** 플로우처럼 올라온 보고가 카드로 쭉 보이고, 누르면 전체 내용과 댓글이 열린다. 볼 수 있는 범위는 데이터베이스가 정한다 */
 export function Reports({ reportId }: { reportId?: string }) {
   const a = useApp(), r = a.role, hq = r.side === "hq", canStore = r.can_report || r.see_report, may = hq || r.can_report, stores = useStores(), ids = new Set(stores.map((s) => s.id));
-  const [upto, setUpto] = useState(today()), [n, setN] = useState(STEP), [kind, setKind] = useState<"" | "store" | "work">(""), [store, setStore] = useState(""), [got, setGot] = useState<{ l: Report[]; rows: Map<number, ReportRow> }>(), [bad, setBad] = useState(false), [write, setWrite] = useState<Target | true | null>(null), [seq, bump] = useState(0);
+  const [upto, setUpto] = useState(today()), [n, setN] = useState(STEP), [spot, setSpot] = useState(""), who = reportId?.match(/^by-([0-9a-f-]{36})$/)?.[1] ?? "", kind = spot === "work" || spot === "store" ? spot : spot ? "store" : "", store = kind === "store" && spot !== "store" ? spot : "", [got, setGot] = useState<{ l: Report[]; rows: Map<number, ReportRow> }>(), [bad, setBad] = useState(false), [write, setWrite] = useState<Target | true | null>(null), [seq, bump] = useState(0);
   const again = useCallback(() => bump((x) => x + 1), []);
-  useEffect(() => { let on = true; const days = Array.from({ length: n }, (_, i) => addDays(upto, -i)); Promise.all([loadReports(days), ...days.map(loadDay)]).then(([l, ...d]) => { if (on) { setGot({ l: l as Report[], rows: new Map((d as ReportRow[][]).flat().map((x) => [x.id, x])) }); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [upto, n, a.tick.reports, seq]);
+  useEffect(() => { setN(STEP); setGot(undefined); }, [who]);
+  useEffect(() => { let on = true; const span = Array.from({ length: n }, (_, i) => addDays(upto, -i)); (who ? loadBy(who, n * 3) : loadReports(span)).then((l) => Promise.all([l, ...(who ? [...new Set(l.map((x) => x.day))] : span).map(loadDay)])).then(([l, ...d]) => { if (on) { setGot({ l: l as Report[], rows: new Map((d as ReportRow[][]).flat().map((x) => [x.id, x])) }); setBad(false); } }, () => on && setBad(true)); return () => { on = false; }; }, [upto, n, who, a.tick.reports, seq]);
   const arg = reportId; useEffect(() => { const t = arg?.match(/^trend-(\d{4}-\d\d-\d\d)$/)?.[1]; if (t) location.replace(`#/sales/${t}`); else if (arg === "write") { if (may) setWrite(true); location.replace("#/reports"); } }, [arg, may]);
+  // 위에서 회사를 고르면 그 회사 보고만. 회사를 모르는 보고는 그 회사를 맡은 사람 것이면 보인다
+  const inCo = (x: Report) => !a.co || coOf(a, x) === a.co || (!coOf(a, x) && a.memberCompanies.some((c) => c.member_id === x.author && c.company_id === a.co));
   // 매출만 적힌 빈 보고는 아직 쓰는 중이라 카드로 보이지 않는다
-  const list = (got?.l ?? []).filter((x) => (x.part === "work" ? kind !== "store" && !store : kind !== "work" && ids.has(x.store_id!) && (!store || x.store_id === store)) && (x.part !== "hall" || x.sales !== null) && (x.part !== "work" || wordsOf(x) || x.files.length)).sort((x, y) => y.day.localeCompare(x.day) || y.created_at.localeCompare(x.created_at)), days = [...new Set(list.map((x) => x.day))];
-  const last = homeDay(a), miss = got && upto >= last && canStore && kind !== "work" ? stores.filter((s) => !got.l.some((x) => x.store_id === s.id && x.day === last && x.part === "hall" && x.sales !== null)) : [];
+  const list = (got?.l ?? []).filter((x) => who ? x.author === who && (x.part === "work" || ids.has(x.store_id!)) : (x.part === "work" ? kind !== "store" && inCo(x) : kind !== "work" && ids.has(x.store_id!) && (!store || x.store_id === store))).filter((x) => (x.part !== "hall" || x.sales !== null) && (x.part !== "work" || wordsOf(x) || x.files.length)).sort((x, y) => y.day.localeCompare(x.day) || y.created_at.localeCompare(x.created_at)), days = [...new Set(list.map((x) => x.day))];
+  const people = a.members.filter((m) => m.active && (hq ? (a.roles.find((q) => q.id === m.role_id)?.side === "hq" ? !a.co || a.memberCompanies.some((c) => c.member_id === m.id && c.company_id === a.co) : canStore && a.roles.find((q) => q.id === m.role_id)?.can_report && a.memberStores.some((s) => s.member_id === m.id && ids.has(s.store_id))) : a.memberStores.some((s) => s.member_id === m.id && ids.has(s.store_id)) && a.roles.find((q) => q.id === m.role_id)?.can_report)), go = (id: string) => { location.hash = id ? `#/reports/by-${id}` : "#/reports"; };
+  const last = homeDay(a), miss = !who && got && upto >= last && canStore && kind !== "work" ? stores.filter((s) => !got.l.some((x) => x.store_id === s.id && x.day === last && x.part === "hall" && x.sales !== null)) : [];
   return (
     <Page title="보고" action={may ? <button className="main writebtn" onClick={() => setWrite(true)}>보고 쓰기</button> : undefined}>
       {may && <Drafts n={seq} onOpen={setWrite} />}
-      <div className="filters feedbar">{hq && canStore && <div className="seg" role="group" aria-label="보고 종류">{([["", "전체"], ["store", "매장"], ["work", "본사"]] as const).map(([k, name]) => <button key={k} aria-pressed={kind === k} onClick={() => { setKind(k); if (k === "work") setStore(""); }}>{name}</button>)}</div>}
-        {stores.length > 1 && canStore && kind !== "work" && <select aria-label="매장" value={store} onChange={(e) => setStore(e.target.value)}><option value="">모든 매장</option>{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
-        <input type="date" aria-label="이 날부터 거꾸로 보기" max={today()} value={upto} onChange={(e) => { if (e.target.value) { setUpto(e.target.value); setN(STEP); } }} /></div>
+      <div className="filters feedbar">{!who && canStore && (hq || stores.length > 1) && <select aria-label="회사·매장" value={spot} onChange={(e) => setSpot(e.target.value)}><option value="">{hq ? "본사·매장 모두" : "모든 매장"}</option>{hq && <><option value="work">본사 보고만</option><option value="store">매장 보고만</option></>}{stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+        {(people.length > 1 || who) && <select aria-label="사람" value={who} onChange={(e) => go(e.target.value)}><option value="">모든 사람</option>{who && !people.some((m) => m.id === who) && <option value={who}>{nameOf(a, who)}</option>}{([["본사", "hq"], ["매장", "store"]] as const).map(([g, side]) => { const l = people.filter((m) => a.roles.find((q) => q.id === m.role_id)?.side === side); return l.length > 0 && <optgroup key={g} label={g}>{l.map((m) => <option key={m.id} value={m.id}>{side === "store" && hq ? `${a.stores.find((s) => a.memberStores.some((q) => q.member_id === m.id && q.store_id === s.id))?.name ?? ""} ${m.name}` : m.name}</option>)}</optgroup>; })}</select>}
+        {!who && <input type="date" aria-label="이 날부터 거꾸로 보기" max={today()} value={upto} onChange={(e) => { if (e.target.value) { setUpto(e.target.value); setN(STEP); } }} />}</div>
+      {who && <header className="head sm byone"><h2>{nameOf(a, who)} <small className="off">{roleOf(a, who)} · 지난 보고 모두</small></h2><button onClick={() => go("")}>전체 보고로</button></header>}
       {bad && <p className="alert" role="alert">보고를 불러오지 못했어요. <button onClick={again}>다시 시도</button></p>}
       {miss.length > 0 && <p className="hint missing"><b>{fmtDay(last)} 홀 보고 안 올린 매장 {miss.length}곳</b> {miss.map((s) => s.name).join(", ")}</p>}
       {!got && !bad && <p className="empty">불러오는 중</p>}
-      <div className="feed">{days.map((d) => <section key={d}><h2>{fmtDay(d)}{d === today() && " 오늘"}</h2>{list.filter((x) => x.day === d).map((x) => <Card key={x.id} x={x} row={got!.rows.get(x.id)} />)}</section>)}</div>
-      {got && !list.length && <p className="empty">이 기간에 올라온 보고가 없어요.</p>}
-      {got && <button className="older" onClick={() => setN(n + STEP)}>이전 보고 더 보기</button>}
+      <div className="feed">{days.map((d) => <section key={d}><h2>{fmtDay(d)}{d === today() && " 오늘"}</h2>{list.filter((x) => x.day === d).map((x) => <Card key={x.id} x={x} row={got!.rows.get(x.id)} one={!!who} />)}</section>)}</div>
+      {got && !list.length && <p className="empty">{who ? "아직 올린 보고가 없어요." : "이 기간에 올라온 보고가 없어요."}</p>}
+      {got && (!who || got.l.length >= n * 3) && <button className="older" onClick={() => setN(n + STEP)}>이전 보고 더 보기</button>}
       {write && <Write first={write === true ? undefined : write} onClose={() => { setWrite(null); again(); }} onSaved={() => { setWrite(null); setUpto(today()); again(); }} />}
       {reportId && /^\d+$/.test(reportId) && <ReportSheet key={reportId} id={+reportId} onClose={() => { location.hash = "#/reports"; }} onChanged={again} onEdit={setWrite} />}
     </Page>
   );
 }
 
-function Card({ x, row }: { x: Report; row?: ReportRow }) {
-  const a = useApp(), note = noteOf(a, "report", x.id), who = nameOf(a, x.author), pics = x.files.filter((f) => f.img), rest = x.files.length - Math.min(3, pics.length), links = new Set([...(x.detail.links ?? []), ...(x.detail.items ?? []).flatMap((i) => i.l ?? [])]).size, short = a.stores.find((s) => s.id === x.store_id)?.name.replace(/^(스케줄|샤브인서울|우나|더기와|공감) /, "");
-  return <article className="post"><header><span className={`face ${x.part === "work" ? "k-dm" : x.part === "hall" ? "k-store" : "k-group"}`} aria-hidden="true">{(short ?? who).slice(0, 2)}</span><div><h3><a href={`#/reports/${x.id}`}>{nameFor(a, x)}</a></h3><small>{x.part === "work" ? roleOf(a, x.author) : who} · {stampOf(x.created_at, x.updated_at)}</small></div><NoteTags n={note} /></header>
+function Card({ x, row, one }: { x: Report; row?: ReportRow; /** 이미 이 사람 것만 보는 중 */ one?: boolean }) {
+  const a = useApp(), note = noteOf(a, "report", x.id), who = nameOf(a, x.author), pics = x.files.filter((f) => f.img), rest = x.files.length - Math.min(3, pics.length), links = new Set([...(x.detail.links ?? []), ...(x.detail.items ?? []).flatMap((i) => i.l ?? [])]).size, short = x.part === "work" ? "" : placeOf(a, x).replace(/^(스케줄|샤브인서울|우나|더기와|공감) /, "");
+  return <article className="post"><header><span className={`face ${x.part === "work" ? "k-dm" : x.part === "hall" ? "k-store" : "k-group"}`} aria-hidden="true">{(short || who).slice(0, 2)}</span><div><h3><a href={`#/reports/${x.id}`}>{nameFor(a, x)}</a></h3><small>{roleOf(a, x.author)} · {stampOf(x.created_at, x.updated_at)}</small></div><NoteTags n={note} /></header>
     {(x.sales !== null || x.purchase !== null) && <p className="nums1">{x.sales !== null && <b>매출 {won(x.sales)}</b>}{row && <Diff now={x.sales} was={row.last_week} />}{x.teams !== null && <span>{x.teams}팀</span>}{x.purchase !== null && <b>사입 {won(x.purchase)}</b>}</p>}
     <p className="words">{wordsOf(x)}</p>
     {pics.length > 0 && <div className="shots">{pics.slice(0, 3).map((f) => <Picture key={f.path} path={f.path} bucket="files" alt={f.name} />)}</div>}
-    <footer>{rest > 0 && <span>{pics.length ? `사진·파일 ${rest}개 더` : `파일 ${rest}개`}</span>}{links > 0 && <span>링크 {links}개</span>}<span>댓글 {row?.comments ?? 0}</span>{(note?.seen ?? row?.checks ?? 0) > 0 ? <span><Bare n={note} fallback={row?.checks ?? 0} /></span> : <span>아직 확인 전</span>}</footer></article>;
+    <footer>{rest > 0 && <span>{pics.length ? `사진·파일 ${rest}개 더` : `파일 ${rest}개`}</span>}{links > 0 && <span>링크 {links}개</span>}<span>댓글 {row?.comments ?? 0}</span>{(note?.seen ?? row?.checks ?? 0) > 0 ? <span><Bare n={note} fallback={row?.checks ?? 0} /></span> : <span>아직 확인 전</span>}{!one && <a className="past" href={`#/reports/by-${x.author}`}>{who} 지난 보고</a>}</footer></article>;
 }
 const Bare = ({ n, fallback }: { n: Parameters<typeof Seen>[0]["n"]; fallback: number }) => <>확인 {n?.seen || fallback}{n && n.emojis.length > 0 && ` ${[...new Set(n.emojis)].join("")}`}</>;
 
@@ -72,7 +80,7 @@ function ReportSheet({ id, onClose, onChanged, onEdit }: { id: number; onClose: 
       {v.text ? (sectionsOf(v.text)?.map((y, n) => <section key={n} className="part">{y.name && <h3>{y.name}</h3>}<Long text={y.body} max={3000} /></section>) ?? <Long text={v.text} max={3000} />) : x.part !== "work" && TEXTS[x.part].filter(([k]) => v[k]).map(([k, name]) => <section key={k} className="part"><h3>{name}</h3><Long text={String(v[k])} max={3000} /></section>)}
       {x.part === "work" && (v.items ?? []).length > 0 && (v.text ? <Fold title="할 일" sum={`${v.items!.length}개 중 ${v.items!.filter((i) => i.done).length}개 끝`}>{todo}</Fold> : todo)}{x.part === "work" && !v.text && typeof v.note === "string" && v.note && <Long text={v.note} />}
       <Files list={x.files.filter((f) => !tied.includes(f.path))} /><LinkList list={[...new Set([...(v.links ?? []), ...(v.text ? (v.items ?? []).flatMap((i) => i.l ?? []) : [])])]} />
-      <div className="btns gap">{mayEdit && <button onClick={() => { onClose(); onEdit({ part: x.part, store: x.store_id ?? "", day: x.day }); }}>고치기</button>}</div>
+      <div className="btns gap">{mayEdit && <button onClick={() => { onClose(); onEdit({ part: x.part, store: x.store_id ?? v.co ?? "", day: x.day }); }}>고치기</button>}</div>
       <Approve kind="report" id={id} ask={mine} />
       <Marks kind="report" id={id} author={x.author} />
       <h2 className="gap">댓글 {d.comments.length || ""}</h2>
