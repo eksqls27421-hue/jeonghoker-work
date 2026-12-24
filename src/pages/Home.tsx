@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { loadShootPlans, type ShootPlan, type Task } from "../api";
 import { ShootAsk, shootSide } from "./ShootPlan";
-import { fmtDay, homeDay, inCo, manages, myCompanies, storeCo, today, useApp, won } from "../lib";
+import { fmtDay, homeDay, joinedStores, inCo, manages, myCompanies, storeCo, today, useApp, won } from "../lib";
 import { Alerts } from "./Alerts";
 import { usePlan, type Item } from "../plan";
 import { PlanRow } from "./Calendar";
@@ -30,7 +30,7 @@ export function Home() {
   // 업무에 적은 촬영과 시트에서 온 먹스타·체험단은 한 칸에 모으고 같은 건은 한 번만 센다
   const shoots = plan.filter((x) => x.type === "visit"), coming = P("coming", "다음 방문·촬영", "mint", shoots.filter((x) => x.day > now), "예정된 방문이 없어요");
   const G = (id: string, name: string, tone: string, n: number, hint: string, go: string): Tile => ({ id, name, tone, items: [], n, hint, go, empty: "" });
-  const day = homeDay(a), halls = a.dayRows.filter((x) => x.part === "hall" && x.sales !== null && inCo(a, storeCo(a, x.store_id))), shops = a.stores.filter((s) => s.active && inCo(a, s.company_id) && (r.side === "store" || r.see_all || a.memberCompanies.some((c) => c.member_id === a.me.id && c.company_id === s.company_id)));
+  const day = homeDay(a), here = joinedStores(a), shops = a.stores.filter((s) => s.active && here.has(s.id) && inCo(a, s.company_id) && (r.side === "store" || r.see_all || a.memberCompanies.some((c) => c.member_id === a.me.id && c.company_id === s.company_id))), halls = a.dayRows.filter((x) => shops.some((s) => s.id === x.store_id) && x.part === "hall" && x.sales !== null && inCo(a, storeCo(a, x.store_id)));
   const report = !shops.length || r.can_report ? [] : r.see_report ? [G("report", `${fmtDay(day)} 매장 보고`, "sky", halls.length, halls.length < shops.length ? `${shops.length}곳 중, ${shops.length - halls.length}곳 남음` : "모두 올렸어요", "reports")] : [];
   const pays = a.waiting.filter((w) => inCo(a, w.company_id)), ask = pays.filter((w) => w.status === 0), back = pays.filter((w) => w.status === 2 && w.created_by === a.me.id), backTile = back.length ? [G("back", "다시 확인할 지출", "lemon", back.length, back[0].payee, "pay")] : [];
   let tiles: Tile[];

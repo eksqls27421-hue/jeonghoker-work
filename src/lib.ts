@@ -57,6 +57,8 @@ export const canMove = (a: Base, t: Task) => manages(a) || (a.role.see_design &&
 export const mayDrop = (a: Base, t: Task) => t.status < 3 && (manages(a) || (t.created_by === a.me.id && t.status === 0));
 export const byDue = (x: Task, y: Task) => (x.due ?? "9").localeCompare(y.due ?? "9") || y.priority - x.priority;
 /** 내가 볼 수 있는 회사. 매장 사람은 없음 */
+/** 보고를 쓸 사람이 가입한 매장. 아직 아무도 없는 매장은 안 올렸다고 세지 않는다 */
+export const joinedStores = (a: Base) => new Set(a.memberStores.filter((s) => a.members.some((m) => m.id === s.member_id && m.active && a.roles.find((q) => q.id === m.role_id)?.can_report)).map((s) => s.store_id));
 export const myCompanies = (a: Base) => (a.role.see_all ? a.companies : a.companies.filter((c) => a.memberCompanies.some((x) => x.member_id === a.me.id && x.company_id === c.id)));
 export const channelsOf = (a: Base, t: Task): Channel[] => {
   const byStore = a.roles.find((r) => r.id === a.members.find((m) => m.id === t.created_by)?.role_id)?.side === "store";
