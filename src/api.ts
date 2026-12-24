@@ -273,8 +273,8 @@ export const createRoom = async (p_name: string, p_members: string[]) => ok(awai
 
 // ── 보고 ─────────────────────────────────────────────
 export type Part = "hall" | "kitchen" | "work";
-export type Item = { t: string; done?: boolean };
-export type ReportDetail = { [k: string]: unknown; items?: Item[]; /** 붙인 링크 주소 */ links?: string[]; foreign?: Record<string, number> };
+export type Item = { t: string; done?: boolean; /** 어떻게 됐는지 */ n?: string };
+export type ReportDetail = { [k: string]: unknown; items?: Item[]; /** 매장 보고 글 전체. 이것이 있으면 voc에는 목록에 보일 한 줄만 있다 */ text?: string; /** 붙인 링크 주소 */ links?: string[]; foreign?: Record<string, number> };
 export type ReportRow = {
   id: number; part: Part; store_id: string | null; day: string; author: string; sales: number | null; teams: number | null; foreign_teams: number | null; purchase: number | null; last_week: number | null; month_sales: number | null; month_purchase: number | null;
   line: string; items: number | null; done: number | null; files: number; comments: number; last_comment: string | null; checked: boolean; checks: number; created_at: string;

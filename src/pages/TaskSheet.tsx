@@ -136,7 +136,7 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
     const shop = x.shop && storeIn(x.shop, myStores); pickForm(x.id); setAsk({ ...ask, ...x.v }); if (shop && !edit) setF((y) => ({ ...y, place: shop.id })); setPaste(null);
     void a.quick(async () => {}, `‘${formOf(x.id).name}’ 칸을 채웠어요. 확인해 주세요.`);
   };
-  const [warn, setWarn] = useState(""), [more, setMore] = useState(!store || edit), brief = store && !more, shown = (k: string) => !brief || SHORT.includes(k);
+  const [warn, setWarn] = useState(""), [more, setMore] = useState(edit), brief = !more, shown = (k: string) => !brief || SHORT.includes(k);
   // 연락처는 내 정보에 적어둔 것으로 채운다. 고칠 수 있다
   const uid = a.me.id;
   useEffect(() => { if (edit || !design) return; let on = true; loadCards().then((l) => { const tel = telText(l.find((c) => c.member_id === uid)?.phone ?? ""); if (on && tel) setAsk((x) => ({ ...x, tel: x.tel ?? tel })); }, () => { /* 못 읽으면 직접 적는다 */ }); return () => { on = false; }; }, [edit, design, uid]);
@@ -172,7 +172,7 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
         {!store && isCo && <label>거래처<input maxLength={60} placeholder="없으면 비워두세요" value={f.client} onChange={set("client")} /></label>}
         {shoot ? !edit && <label>원하는 날짜·시간<input required type="datetime-local" min={`${today()}T00:00`} value={when} onChange={(e) => setWhen(e.target.value)} /></label> : <label>{store ? "언제까지" : "마감"}<input type="date" value={f.due} onChange={set("due")} /></label>}
         {!store && <><label>담당<select value={doer} onChange={set("assignee")}><option value="">담당 미정</option>{staff.map((m) => <option key={m.id} value={m.id}>{m.name} ({a.roles.find((x) => x.id === m.role_id)!.name})</option>)}</select></label>
-          <label>중요도<select value={f.priority} onChange={set("priority")}>{PRIORITY.map((x, i) => <option key={x} value={i}>{x}</option>)}</select></label>
+          {more && <label>중요도<select value={f.priority} onChange={set("priority")}>{PRIORITY.map((x, i) => <option key={x} value={i}>{x}</option>)}</select></label>}
           {["influencer", "trial", "content"].includes(f.kind) && <label>촬영·방문 일시<input type="datetime-local" value={f.visit} onChange={set("visit")} /></label>}</>}
         {store && design && staff.length > 1 && <label>디자이너<select value={doer} onChange={set("assignee")}><option value="">아무나 괜찮아요</option>{staff.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
         {design && <>
@@ -181,14 +181,14 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
           {fid !== "hire" && <Makes name={shoot ? "쓸 곳" : undefined} value={ask.make} onChange={(make) => setAsk({ ...ask, make })} />}
           {form.fields.filter((q) => shown(q.k)).map((q) => <label key={q.k} className={q.long ? "wide" : ""}>{q.name}{q.optional && " (선택)"}{q.pick ? <select value={ask[q.k] ?? ""} onChange={put(q.k)}><option value="">골라주세요</option>{q.pick.map((x) => <option key={x}>{x}</option>)}</select> : q.long ? <textarea rows={2} maxLength={3000} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} /> : <input maxLength={200} placeholder={q.hint} value={ask[q.k] ?? ""} onChange={put(q.k)} />}</label>)}
           {fid === "menu" && <Items list={items} onChange={setItems} />}
-          {brief && form.fields.some((q) => !shown(q.k)) && <button type="button" className="wide" onClick={() => setMore(true)}>더 자세히 적기 (선택)</button>}
           {!edit && form.photos.filter((x) => !x.after && (shoot || !brief || !x.optional)).map((x) => <PendingPhotos key={x.slot} slot={x.slot} name={x.name + (x.optional ? " (선택)" : "")} all={pics} names={fid === "menu" ? items.map((m) => m.name) : undefined} onChange={setPics} />)}
-          <fieldset className="auto"><legend>자동으로 채웠어요. 고쳐도 돼요</legend><p className="hint">{[isCo ? "" : a.stores.find((s) => s.id === f.place)?.name, `${fmtDay(today())} 요청`].filter(Boolean).join(" · ")}</p>
-            <div className="form"><label>요청한 사람<input maxLength={60} value={ask.by ?? ""} onChange={put("by")} /></label><label>연락처 <small className="off">이 요청을 보는 사람에게 보여요</small><input type="tel" maxLength={30} value={ask.tel ?? ""} onChange={put("tel")} /></label></div></fieldset></>}
+          {brief ? <p className="hint wide">{[ask.by, ask.tel].filter(Boolean).join(" · ")}{ask.by || ask.tel ? "도 같이 보내요. 이 요청을 보는 사람에게 보여요." : ""}</p> : <fieldset className="auto"><legend>자동으로 채웠어요. 고쳐도 돼요</legend><p className="hint">{[isCo ? "" : a.stores.find((s) => s.id === f.place)?.name, `${fmtDay(today())} 요청`].filter(Boolean).join(" · ")}</p>
+            <div className="form"><label>요청한 사람<input maxLength={60} value={ask.by ?? ""} onChange={put("by")} /></label><label>연락처 <small className="off">이 요청을 보는 사람에게 보여요</small><input type="tel" maxLength={30} value={ask.tel ?? ""} onChange={put("tel")} /></label></div></fieldset>}</>}
         {shoot && <p className="hint wide">디자이너가 날짜를 확인하거나 다른 날짜를 제안해요. 정해지면 달력에 들어가고 전날과 당일에 알림이 가요.</p>}
-        {store ? !(design && brief) && !shoot && <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : !edit && <label className="wide"><span>내 메모 <small className="off">나만 보여요</small></span><textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
-        {!store && manages(a) && (paid ? <p className="hint wide">지급이 끝난 비용은 바꿀 수 없어요.</p> : <><label>비용(원)<input type="number" min="1" step="1" inputMode="numeric" placeholder="없으면 비워두세요" value={f.amount} onChange={set("amount")} /></label><label>받는 곳<input maxLength={80} value={f.payee} onChange={set("payee")} /></label></>)}
-        {!store && !isCo && <label className="ck wide"><input type="checkbox" checked={f.shared} onChange={(e) => setF({ ...f, shared: e.target.checked })} />매장에 공개</label>}
+        {store ? !(design && brief) && !shoot && <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : !edit && more && <label className="wide"><span>내 메모 <small className="off">나만 보여요</small></span><textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
+        {!store && more && manages(a) && (paid ? <p className="hint wide">지급이 끝난 비용은 바꿀 수 없어요.</p> : <><label>비용(원)<input type="number" min="1" step="1" inputMode="numeric" placeholder="없으면 비워두세요" value={f.amount} onChange={set("amount")} /></label><label>받는 곳<input maxLength={80} value={f.payee} onChange={set("payee")} /></label></>)}
+        {!store && more && !isCo && <label className="ck wide"><input type="checkbox" checked={f.shared} onChange={(e) => setF({ ...f, shared: e.target.checked })} />매장에 공개</label>}
+        {brief && (!store || (design && form.fields.some((q) => !shown(q.k)))) && <button type="button" className="link wide left0" onClick={() => setMore(true)}>{store || r.see_design ? "더 자세히 적기 (선택)" : "더 적기: 중요도, 메모, 비용, 매장 공개 (선택)"}</button>}
         <button className="main wide" disabled={busy}>{busy ? (pics.length ? "사진 올리는 중" : "저장하는 중") : edit ? "저장" : store ? "요청 보내기" : "추가하기"}</button>
       </form>{warn && <Notice title="아직 저장할 수 없어요" text={warn} acts={[["사진 더 넣기", () => setWarn("")]]} />}</Sheet>
   );
