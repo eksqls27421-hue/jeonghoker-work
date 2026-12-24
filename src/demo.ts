@@ -170,7 +170,7 @@ function world(roleId: string) {
     design_photos: r.can_art ? mine.flatMap((t) => (job(t.id).photos ?? []).map(([slot, path, caption], i) => ({ id: t.id * 10 + i, task_id: t.id, slot, path, caption, added_by: t.created_by, created_at: ago(600) }))) : [],
     task_steps: r.visits_only ? [] : mine.flatMap((t) => (job(t.id).steps ?? []).map(([author, status, body, m], i) => ({ id: t.id * 10 + i, task_id: t.id, author, status, body, created_at: ago(m) }))),
     messages: mine.flatMap((t) => (job(t.id).talk ?? []).filter((x) => hears(x[0])).map(([channel, author, body, m], i) => ({ id: t.id * 10 + i, task_id: t.id, channel, author, body, created_at: ago(m) }))),
-    reports: reads, report_comments: comments.filter((c) => reads.some((x) => x.id === c.report_id)), report_checks: checks.filter((c) => reads.some((x) => x.id === c.report_id)),
+    store_goals: stores.map((s, i) => ({ store_id: s.id, month: T0.slice(0, 7), sales: Math.round(reports.filter((x) => x.part === "hall" && x.store_id === s.id && String(x.day) > addDays(T0, -31)).reduce((t, x) => t + Number(x.sales), 0) * (0.96 + (i % 4) * 0.03) / 1e6) * 1e6, buy_pct: 28 })), reports: reads, report_comments: comments.filter((c) => reads.some((x) => x.id === c.report_id)), report_checks: checks.filter((c) => reads.some((x) => x.id === c.report_id)),
     boards: boards.filter((b) => inShop(b.store_id) && !r.see_paid && !r.see_design && !(b.kind === "book" && masked) && !(b.kind === "voc" && r.visits_only)) as Any[],
     my_notes: [["todo", "인쇄소에 견적 전화하기", 0, "15:00:00", true], ["todo", "회의 때 물어볼 것 정리", 1, null, false], ["note", "이번 달에 기억할 것\n- 연말 영업시간 다시 확인\n- 새 메뉴 사진은 창가 자리에서", null, null, true], ["note", "읽어볼 글\n겨울 메뉴 플레이팅 모음", null, null, false]].map(([kind, body, d, at, pinned], i) => ({ id: i + 1, kind, body, pinned, done: false, due: d === null ? null : addDays(T0, d as number), at, updated_at: ago(i * 60) })),
     events: events.filter((e) => e.created_by === me || e.people.includes(me) || !(r.see_design && e.kind === "mukstar")).filter((e) => e.created_by === me || r.see_all || e.everyone || e.people.includes(me) || e.stores.some((s) => own.includes(s)) || (r.side === "hq" && e.companies.some((c) => cos.includes(c)))) as Any[], voc_posts: r.see_paid || r.see_design ? [] : (vocPosts.filter((v) => inShop(v.store_id)) as Any[]), site_logins: r.side === "hq" ? logins.filter((l) => inShop(l.store_id)) : [],
@@ -217,6 +217,7 @@ function world(roleId: string) {
     restore_task: (p) => { const t = shown.find((x) => x.id === p.p_id); if (t) Object.assign(t, { status: 0, cancelled: false }); return null; },
     move_task: (p) => { const t = shown.find((x) => x.id === p.p_id); if (t) Object.assign(t, { due: p.p_due, visit_at: p.p_visit, assignee: p.p_assignee, edited_at: ago(0) }); return null; },
     ping_me: () => 0,
+    save_goal: (p) => { tables.store_goals = tables.store_goals.filter((x) => x.store_id !== p.p_store || x.month !== p.p_month); if (p.p_sales) tables.store_goals.push({ store_id: p.p_store, month: p.p_month, sales: p.p_sales, buy_pct: p.p_buy }); return null; },
     drop_event: (p) => { tables.events = tables.events.filter((x) => x.id !== p.p_id); return null; },
     drop_voc: (p) => { tables.voc_posts = tables.voc_posts.filter((x) => x.id !== p.p_id); return null; },
   };

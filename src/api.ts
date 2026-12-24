@@ -299,6 +299,13 @@ export const loadDay = async (p_day: string) => ok(await db.rpc("report_day", { 
 /** 매출과 예약 숫자. 홀 보고에 적은 값이고, 매출이 비어 있으면 아직 쓰는 중인 보고다 */
 export type Numbers = { id: number; store_id: string; day: string; sales: number | null; teams: number | null; detail: ReportDetail; updated_at: string };
 export const loadNumbers = async (days: string[]) => ok(await db.from("reports").select("id,store_id,day,sales,teams,detail,updated_at").eq("part", "hall").in("day", days)) as Numbers[];
+/** 주방 보고에 적은 하루 사입비 */
+export type Buy = { store_id: string; day: string; purchase: number };
+export const loadBuys = async (days: string[]) => ok(await db.from("reports").select("store_id,day,purchase").eq("part", "kitchen").in("day", days).not("purchase", "is", null)) as Buy[];
+/** 매장의 달 목표. 데이터베이스가 준비되기 전에는 비어 있다 */
+export type Goal = { store_id: string; month: string; sales: number; buy_pct: number | null };
+export const loadGoals = async (month: string) => ((await db.from("store_goals").select("store_id,month,sales,buy_pct").eq("month", month)).data ?? []) as Goal[];
+export async function saveGoal(p_store: string, p_month: string, p_sales: number | null, p_buy: number | null) { ok(await db.rpc("save_goal", { p_store, p_month, p_sales, p_buy })); }
 export async function loadReport(id: number) {
   const [r, c, k] = await Promise.all([db.from("reports").select(REPORT).eq("id", id).maybeSingle(), db.from("report_comments").select("id,author,body,created_at").eq("report_id", id).order("id"), db.from("report_checks").select("member_id").eq("report_id", id)]);
   const report = ok(r) as Report | null;

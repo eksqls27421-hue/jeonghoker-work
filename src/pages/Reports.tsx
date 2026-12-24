@@ -5,6 +5,7 @@ import { addDays, BOOKS, fmtDay, fmtTime, homeDay, man, NATIONS, nameOf, PART, r
 import { Bookings, fillNumbers, Diff, splitSales, totalSales } from "./Numbers";
 import { useStores } from "./Shops";
 import { TrendView } from "./Trend";
+import { MonthView } from "./Month";
 import { useOrder } from "../order";
 import { Marks, noteOf, noteRank, NoteTags, Seen } from "../marks";
 import { lineOf, mergeWork, readNumbers, readWork, sectionsOf } from "../readReport";
@@ -13,7 +14,7 @@ import { AddLink, Attach, Files, Fold, LinkList, Long, Page, Sheet } from "../ui
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 
 export function Reports({ reportId }: { reportId?: string }) {
-  const a = useApp(), r = a.role, canStore = r.can_report || r.see_report, hq = r.side === "hq", [tab, setTab] = useState<"trend" | "store" | "work">(canStore && (!hq || r.see_all) ? "store" : "work"), [day, setDay] = useState(canStore && (!hq || r.see_all) ? homeDay(a) : today()), [rows, setRows] = useState<ReportRow[]>(), [bad, setBad] = useState(false), [form, setForm] = useState<{ store: string; part: "hall" | "kitchen" } | null>(null), [n, bump] = useState(0);
+  const a = useApp(), r = a.role, canStore = r.can_report || r.see_report, hq = r.side === "hq", [tab, setTab] = useState<"trend" | "store" | "work" | "month">(canStore && (!hq || r.see_all) ? "store" : "work"), [day, setDay] = useState(canStore && (!hq || r.see_all) ? homeDay(a) : today()), [rows, setRows] = useState<ReportRow[]>(), [bad, setBad] = useState(false), [form, setForm] = useState<{ store: string; part: "hall" | "kitchen" } | null>(null), [n, bump] = useState(0);
   const jump = reportId?.match(/^trend-(\d{4}-\d\d-\d\d)$/)?.[1]; useEffect(() => { if (jump) { setTab("trend"); setDay(jump); location.replace("#/reports"); } }, [jump]);
   /** 본사 보고는 오늘 것을 쓰고, 매장 보고는 마지막 마감 것을, 매출추이는 어제 것을 먼저 본다. 날짜를 직접 골랐으면 그대로 둔다 */
   const firstDay = (k: typeof tab) => (k === "work" ? today() : k === "store" ? homeDay(a) : addDays(today(), -1));
@@ -29,10 +30,10 @@ export function Reports({ reportId }: { reportId?: string }) {
     {x.files > 0 && <em className="tag">첨부 {x.files}</em>}{x.comments > 0 && <em className="tag">댓글 {x.comments}</em>}</button>
     : r.can_report ? <button className="write" onClick={() => setForm({ store: s, part: p })}><b>{PART[p]} 보고 쓰기</b><small>{p === "hall" && rows?.some((x) => x.store_id === s && x.part === p) ? "숫자는 적어뒀어요" : "아직 안 썼어요"}</small></button> : null; };
   return (
-    <Page title="보고" action={<div className="btns"><button aria-label="전날" onClick={() => setDay(addDays(day, -1))}>이전</button><input type="date" aria-label="날짜" max={today()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><button aria-label="다음 날" disabled={day >= today()} onClick={() => setDay(addDays(day, 1))}>다음</button></div>}>
-      {canStore && hq && <div className="chips" role="group" aria-label="보고 종류">{(r.see_all ? ["store", "trend", "work"] as const : ["work", "store", "trend"] as const).map((k) => <button key={k} aria-pressed={tab === k} onClick={() => { if (tab !== k && day === firstDay(tab)) setDay(firstDay(k)); setTab(k); }}>{{ store: "매장 보고", trend: "매출추이", work: "본사 보고" }[k]}</button>)}</div>}
+    <Page title="보고" action={tab === "month" ? undefined : <div className="btns"><button aria-label="전날" onClick={() => setDay(addDays(day, -1))}>이전</button><input type="date" aria-label="날짜" max={today()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /><button aria-label="다음 날" disabled={day >= today()} onClick={() => setDay(addDays(day, 1))}>다음</button></div>}>
+      {canStore && <div className="chips" role="group" aria-label="보고 종류">{(!hq ? ["store", "month"] as const : r.see_all ? ["store", "trend", "month", "work"] as const : ["work", "store", "trend", "month"] as const).map((k) => <button key={k} aria-pressed={tab === k} onClick={() => { if (tab !== k && day === firstDay(tab)) setDay(firstDay(k)); setTab(k); }}>{{ store: "매장 보고", trend: "매출추이", month: "월 누적", work: "본사 보고" }[k]}</button>)}</div>}
       {bad && <p className="alert" role="alert">보고를 불러오지 못했어요. <button onClick={again}>다시 시도</button></p>}
-      {tab === "trend" ? <TrendView key={day} day={day} stores={stores} /> : tab === "work" && hq ? <>
+      {tab === "month" ? <MonthView stores={stores} /> : tab === "trend" ? <TrendView key={day} day={day} stores={stores} /> : tab === "work" && hq ? <>
         <MyWork key={day} day={day} />
         <section className="panel"><h2>다른 사람 보고 <small className="off">{fmtDay(day)}</small></h2>{works.filter((x) => x.author !== a.me.id).sort((x, y) => noteRank(noteOf(a, "report", y.id)) - noteRank(noteOf(a, "report", x.id))).map((x) => <button key={x.id} className="row" onClick={() => { location.hash = `#/reports/${x.id}`; }}><span className={`dot ${x.items && x.items === x.done ? "s3" : "s1"}`} aria-hidden="true" /><span className="rowt"><b>{nameOf(a, x.author)} <small className="off">{roleOf(a, x.author)}</small></b><small className="one">{x.items ? `${x.items}개 중 ${x.done}개 끝 · ` : ""}{x.line}</small></span><NoteTags n={noteOf(a, "report", x.id)} />{x.files > 0 && <em className="tag">첨부 {x.files}</em>}{x.comments > 0 && <em className="tag">댓글 {x.comments}</em>}</button>)}
           {works.every((x) => x.author === a.me.id) && <p className="empty">아직 다른 사람이 쓴 보고가 없어요.</p>}</section>
