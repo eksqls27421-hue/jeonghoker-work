@@ -21,7 +21,7 @@ export function BossTiles({ onApprove, approve, open, children }: { onApprove: (
     <button className="tile peach" onClick={go(`shops/voc-${day}`)}><span>확인할 리뷰</span><strong className="mid">{voc(day).length ? `${poor.reduce((t, x) => t + x.n, 0)}건` : "-"}</strong><small>{!got ? wait : !voc(day).length ? "아직 들어온 리뷰가 없어요" : poor.length ? `${poor.slice(0, 3).map((x) => pet(x.s.name)).join(", ")}${poor.length > 3 ? ` 외 ${poor.length - 3}곳` : ""}` : "아쉬운 리뷰가 없어요"}</small></button>
     <button className="tile rose" aria-expanded={open} onClick={onApprove}><span>승인 대기</span><strong className="mid">{approve.n}건</strong><small>{approve.hint}</small></button>
   </div>{children}
-    {sold.length > 0 && <section className="panel"><div className="secthead"><h2>매출 순위 <small className="off">어제 {fmtDay(last)}</small></h2><button onClick={() => { location.hash = `#/reports/trend-${last}`; }}>자세히</button></div><SalesRank top={5} l={sold.map((x) => ({ s: x.s, total: x.now!, was: x.was }))} /></section>}</>;
+    {sold.length > 0 && <section className="panel"><div className="secthead"><h2>매출 순위 <small className="off">어제 {fmtDay(last)}</small></h2><button onClick={() => { location.hash = `#/sales/${last}`; }}>자세히</button></div><SalesRank top={5} l={sold.map((x) => ({ s: x.s, total: x.now!, was: x.was }))} /></section>}</>;
 }
 
 /** 매장마다 할 일 한 줄. 누르면 할 일과 담당이 펼쳐지고, 늦은 일이 있는 매장이 먼저 온다 */

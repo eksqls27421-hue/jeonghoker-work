@@ -11,6 +11,7 @@ import { BossTiles, StoreTodos } from "./Boss";
 import { InstallCard } from "./Install";
 import { ApprovalPanel, waitingApprovals } from "../approve";
 import { byFirst } from "../marks";
+import { MyWork } from "./Todo";
 import { Desk } from "./Desk";
 import { BookToday } from "./BookView";
 import { OrderButton } from "../order";
@@ -62,6 +63,7 @@ export function Home() {
       {!r.see_all && <div className="tiles">{tiles.map((t) => (
         <button key={t.id} className={`tile ${t.tone}`} aria-expanded={t.go ? undefined : sel === t.id} onClick={() => { if (t.go !== undefined) location.hash = `#/${t.go}`; else setSel(sel === t.id ? null : t.id); }}><span>{t.name}</span><strong>{t.n ?? t.items.length}</strong><small>{t.hint}</small></button>))}
       </div>}
+      {r.see_paid && <MyWork />}
       {cur && cur.id !== "ok" && <section className="panel"><h2>{cur.name}</h2>
         {cur.plan ? (cur.plan.length ? <div className="list">{cur.plan.map((x) => <PlanRow key={x.key} x={x} withDay={x.day !== now} />)}</div> : <p className="empty">{cur.empty}.</p>) : <TaskList items={cur.items} empty={cur.empty + "."} />}</section>}
       {manages(a) && !r.see_all && !a.co && myCompanies(a).length > 1 && <section className="panel"><h2>회사별 진행</h2><div className="cos">{myCompanies(a).map((c) => {

@@ -101,3 +101,12 @@ select pg_temp.be('대표'); select public.save_goal(pg_temp.sid('대목'),'2027
 select pg_temp.is('대표가 고침',(select sales from public.store_goals where month='2027-03'),60000000::bigint);
 select pg_temp.be('디'); select pg_temp.no('디자이너는 목표 불가',$$select public.save_goal(pg_temp.sid('대목'),'2027-03',1000)$$); select pg_temp.is('디자이너는 목표 안 보임',(select count(*) from public.store_goals),0::bigint);
 select pg_temp.is('시험 알림은 켠 기기 수',public.ping_me(),2);
+
+-- 보고 임시저장
+select pg_temp.be('점장'); select public.save_draft('hall|'||pg_temp.sid('대목')||'|2027-03-02','{"text":"쓰는 중"}',now()-interval '1 minute') \g /dev/null
+select public.save_draft('hall|'||pg_temp.sid('대목')||'|2027-03-02','{"text":"늦게 온 옛 글"}',now()-interval '1 hour') \g /dev/null
+select pg_temp.is('옛 글이 새 글을 안 덮음',(select body->>'text' from public.report_drafts),'쓰는 중');
+select pg_temp.no('이상한 이름 불가',$$select public.save_draft('x','{}',now())$$); select pg_temp.no('임시저장 직접 쓰기 불가',$$insert into public.report_drafts(key,body,at) values('work||2027-03-02','{}',now())$$);
+select pg_temp.be('대표'); select pg_temp.is('대표도 남의 임시저장 안 보임',(select count(*) from public.report_drafts),0::bigint);
+select pg_temp.be('점장'); select public.save_draft('hall|'||pg_temp.sid('대목')||'|2027-03-02',null,now()) \g /dev/null
+select pg_temp.is('버리면 지워짐',(select count(*) from public.report_drafts),0::bigint);

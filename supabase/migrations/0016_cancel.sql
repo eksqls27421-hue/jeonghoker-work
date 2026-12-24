@@ -117,6 +117,22 @@ begin
     on conflict(store_id,month) do update set sales=excluded.sales,buy_pct=excluded.buy_pct,updated_by=auth.uid(),updated_at=now();
 end $$;
 
+-- 쓰다 만 보고. 본인만 보고, 올리거나 버리면 지운다
+create table public.report_drafts(member_id uuid not null default auth.uid() references public.members on delete cascade, key text not null check (key ~ '^(hall|kitchen|work)\|[0-9a-f-]{0,36}\|\d{4}-\d\d-\d\d$'),
+  body jsonb not null check (jsonb_typeof(body)='object' and pg_column_size(body)<60000), at timestamptz not null, primary key(member_id,key));
+alter table public.report_drafts enable row level security;
+create policy r on public.report_drafts for select to authenticated using (member_id=(select auth.uid()));
+revoke all on public.report_drafts from anon, authenticated; grant select on public.report_drafts to authenticated;
+-- 늦게 도착한 옛 글이 새 글을 덮지 않게 쓴 시각을 견준다
+create function public.save_draft(p_key text,p_body jsonb,p_at timestamptz) returns void language plpgsql security definer set search_path='' as $$
+begin
+  if not private.on_duty() then raise exception '권한이 없어요' using errcode='42501'; end if;
+  if p_body is null then delete from public.report_drafts where member_id=auth.uid() and key=p_key; return; end if;
+  if (select count(*) from public.report_drafts where member_id=auth.uid() and key<>p_key)>=60 then delete from public.report_drafts d where d.member_id=auth.uid() and d.key=(select x.key from public.report_drafts x where x.member_id=auth.uid() and x.key<>p_key order by x.at limit 1); end if;
+  insert into public.report_drafts(member_id,key,body,at) values(auth.uid(),p_key,p_body,least(p_at,now())) on conflict(member_id,key) do update set body=excluded.body,at=excluded.at where public.report_drafts.at<=excluded.at;
+end $$;
+revoke execute on function public.save_draft from public, anon, authenticated; grant execute on function public.save_draft to authenticated;
+
 -- 내 기기로 시험 알림. 알림을 켠 기기 수를 돌려준다
 create function public.ping_me() returns integer language plpgsql security definer set search_path='' as $$
 declare n integer;

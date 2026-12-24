@@ -323,6 +323,30 @@ export async function saveReport(id: number | null, key: { part: Part; day: stri
   if (r.error?.code === "23505") throw new Error("이 날 보고가 이미 있어요. 창을 닫고 다시 열어주세요.");
   return (ok(r) as { id: number }).id;
 }
+/** 쓰다 만 보고. 이 기기에는 바로, 서버에는 잠깐 쉴 때 저장해서 다른 기기에서도 이어 쓴다. own은 사람이 직접 고친 숫자라 글에서 다시 읽지 않는다 */
+export type Draft = { key: string; at: string; body: { text: string; n: Record<string, string>; own: string[]; files: Attached[]; links?: string[] } };
+type Local = Draft & { /** 서버에도 올라간 것. 서버에서 사라졌으면 다른 기기에서 올렸거나 버린 것이다 */ sent?: boolean };
+const draftHome = (uid: string) => `draft|${uid}|`;
+const localDrafts = (uid: string): Local[] => { try { return Object.keys(localStorage).filter((k) => k.startsWith(draftHome(uid))).map((k) => JSON.parse(localStorage.getItem(k)!) as Local); } catch { return []; } };
+const putLocal = (uid: string, d: Local) => { try { localStorage.setItem(draftHome(uid) + d.key, JSON.stringify(d)); } catch { /* 저장이 막혀도 이번 화면에서는 쓸 수 있다 */ } };
+const dropLocal = (uid: string, key: string) => { try { localStorage.removeItem(draftHome(uid) + key); } catch { /* 없어도 된다 */ } };
+/** 예전 방식으로 이 기기에 남아 있던 초안을 새 이름으로 옮긴다 */
+const moveOld = (uid: string) => { try { Object.keys(localStorage).filter((k) => k.startsWith(`report2|${uid}|`)).forEach((k) => { const [, , store, part, day] = k.split("|"), v = JSON.parse(localStorage.getItem(k)!) as Draft["body"]; localStorage.removeItem(k); if (v.text?.trim() || v.files?.length) putLocal(uid, { key: `${part}|${store}|${day}`, at: new Date().toISOString(), body: { ...v, files: v.files ?? [], n: v.n ?? {}, own: v.own ?? [] } }); }); } catch { /* 옮기지 못하면 새로 쓴다 */ } };
+export async function loadDrafts(uid: string): Promise<Draft[]> {
+  moveOld(uid); const r = await db.from("report_drafts").select("key,body,at"), far = (r.data ?? []) as Draft[], out = new Map(far.map((d) => [d.key, d]));
+  for (const d of localDrafts(uid)) { if (d.sent && !r.error && !out.has(d.key)) dropLocal(uid, d.key); else if (!out.has(d.key) || +new Date(d.at) > +new Date(out.get(d.key)!.at)) out.set(d.key, d); }
+  return [...out.values()].sort((x, y) => +new Date(y.at) - +new Date(x.at));
+}
+/** far가 참이면 서버에도 저장하고, 서버에 남았는지 돌려준다 */
+export async function keepDraft(uid: string, key: string, body: Draft["body"], far: boolean) {
+  const at = new Date().toISOString(); putLocal(uid, { key, at, body }); if (!far) return false;
+  const r = await db.rpc("save_draft", { p_key: key, p_body: body, p_at: at }); if (r.error) return false;
+  const now = localDrafts(uid).find((d) => d.key === key); if (now?.at === at) putLocal(uid, { ...now, sent: true });
+  return true;
+}
+export async function dropDraft(uid: string, key: string) { dropLocal(uid, key); await db.rpc("save_draft", { p_key: key, p_body: null, p_at: new Date().toISOString() }); }
+/** 여러 날의 보고를 내용까지 한꺼번에 */
+export const loadReports = async (days: string[]) => ok(await db.from("reports").select(REPORT).in("day", days)) as Report[];
 export async function commentReport(report_id: number, body: string) { ok(await db.from("report_comments").insert({ report_id, body })); }
 
 // ── 지출 ─────────────────────────────────────────────

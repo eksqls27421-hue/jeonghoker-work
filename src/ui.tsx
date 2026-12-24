@@ -31,8 +31,8 @@ export function Fold({ title, sum, open: init = false, children }: { title: stri
 }
 export function Sheet({ label, full, onClose, children }: { label: string; full?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} className={full ? "full" : undefined} aria-label={label} onCancel={(e) => { if (e.target !== ref.current) return;   // 파일 고르기를 취소해도 같은 신호가 올라온다
+  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.focus(); return () => d.close(); }, []);   // 첫 칸이 저절로 골라지지 않게 창에 초점을 둔다
+  return <dialog ref={ref} tabIndex={-1} className={full ? "full" : undefined} aria-label={label} onCancel={(e) => { if (e.target !== ref.current) return;   // 파일 고르기를 취소해도 같은 신호가 올라온다
     e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()}><div className="sheet">{children}</div></dialog>;
 }
 export function Picture({ path, alt, big, bucket }: { path: string | null; alt: string; big?: boolean; bucket?: string }) {
@@ -76,7 +76,7 @@ export function useDrop(onFiles: (l: File[]) => void, on = true) {
   } };
 }
 /** 고르면 바로 올리고 목록에 더한다. 빼면 올린 파일도 지운다 */
-export function Attach({ dir, uid, list, onChange, onDone, label = "사진·파일 붙이기" }: { dir: string; uid: string; list: Attached[]; onChange: (l: Attached[]) => void; /** 올리기나 빼기가 끝났을 때 한 번 */ onDone?: (l: Attached[]) => void; label?: string }) {
+export function Attach({ dir, uid, list, onChange, onDone, keep = [], label = "사진·파일 붙이기" }: { /** 이미 올린 글에 붙어 있어 아직 지우면 안 되는 파일 */ keep?: Attached[]; dir: string; uid: string; list: Attached[]; onChange: (l: Attached[]) => void; /** 올리기나 빼기가 끝났을 때 한 번 */ onDone?: (l: Attached[]) => void; label?: string }) {
   const ref = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState("");
   const add = async (picked: File[]) => {
     setBusy(true); setErr(picked.length > 10 - list.length ? "파일은 10개까지 붙일 수 있어요. 앞의 것만 올렸어요." : "");
@@ -86,7 +86,7 @@ export function Attach({ dir, uid, list, onChange, onDone, label = "사진·파�
     setBusy(false);
   };
   const { over, drop } = useDrop((l) => { if (!busy && dir) void add(l); }, list.length < 10);
-  return <div className={over ? "wide dropzone over" : "wide dropzone"} {...drop}><Files list={list} onRemove={(f) => { const l = list.filter((x) => x !== f); onChange(l); onDone?.(l); void removeFile(f.path); }} />
+  return <div className={over ? "wide dropzone over" : "wide dropzone"} {...drop}><Files list={list} onRemove={(f) => { const l = list.filter((x) => x !== f); onChange(l); onDone?.(l); if (!keep.some((x) => x.path === f.path)) void removeFile(f.path); }} />
     {list.length < 10 && <button type="button" disabled={busy || !dir} onClick={() => ref.current!.click()}>{busy ? "올리는 중" : label}</button>}{list.length < 10 && <span className="dragtip">여기로 끌어다 놓아도 돼요</span>}
     <input ref={ref} type="file" multiple hidden aria-label={label} onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ""; if (l.length) void add(l); }} />
     {err && <p className="late" role="alert">{err}</p>}</div>;

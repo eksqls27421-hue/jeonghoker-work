@@ -32,7 +32,7 @@ export function Desk({ plan, due, asked, report, onApprove }: { /** 오늘 일�
   const todo: Line[] = [
     ...plan.filter((x) => !x.done && x.type !== "due" && x.type !== "off").map((x): Line => ({ key: x.key, title: x.title, sub: [x.at || "시간 미정", x.sub].join(" · "), go: x.task ? () => a.open(x.task!.id) : to(x.event ? `calendar/${x.day}` : x.go ?? "calendar") })),
     ...asked.map((t): Line => ({ key: `a${t.id}`, title: `촬영 날짜 답하기: ${t.title}`, sub: place(a, t), tag: "답할 것", go: () => a.open(t.id) })),
-    ...(report?.names.length ? [{ key: "report", title: `${fmtDay(report.day)} 보고 쓰기`, sub: report.names.join(", "), go: to("reports") }] : []),
+    ...(report?.names.length ? [{ key: "report", title: `${fmtDay(report.day)} 보고 쓰기`, sub: report.names.join(", "), go: to("reports/write") }] : []),
     ...(r.see_all ? (due.length ? [{ key: "due", title: `오늘까지 끝낼 일 ${due.length}건`, sub: `${late ? `마감 지난 일 ${late}건 · ` : ""}${[...new Set(jobs.map((t) => place(a, t)))].slice(0, 3).join(", ")}`, hot: late > 0, go: to("tasks") }] : []) : jobs.filter((t) => !held.has(t.id)).map((t): Line => ({ key: `d${t.id}`, title: t.title, sub: `${place(a, t)} · ${isLate(t) ? "마감 지남 " : "마감 "}${fmtDay(t.due)}`, hot: isLate(t), tag: isLate(t) ? "늦음" : undefined, go: () => a.open(t.id) })))];
 
   // 먼저 볼 것: 승인·반려, 중요 표시, 새 보고와 리뷰
