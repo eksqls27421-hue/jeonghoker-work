@@ -23,7 +23,7 @@ export type Task = {
   amount: number | null; payee: string | null; cost_status: number | null; versions: number; last_path: string | null;
   last_body: string | null; last_author: string | null; last_at: string | null; last_channel: Channel | null; unread: number;
   /** @·#으로 보낸 지시·요청과 가장 최근 진행 상황 */ ordered: boolean; step: string | null; step_by: string | null;
-  created_at: string; /** 내용을 고친 시각 */ edited_at: string | null; /** 마지막 시안 */ version_at: string | null; /** 취소된 일. 완료와 같은 자리에 "취소됨"으로 남는다 */ cancelled?: boolean;
+  created_at: string; /** 내용을 고친 시각 */ edited_at: string | null; /** 마지막 시안 */ version_at: string | null; /** 취소된 일. 완료와 같은 자리에 "취소됨"으로 남는다 */ cancelled?: boolean; /** 붙인 사진·파일과 링크 수 */ pics?: number; links?: number;
 };
 export type Version = { id: number; no: number; path: string; uploaded_by: string; created_at: string };
 export type Message = { id: number; channel: Channel; author: string; body: string; created_at: string };
@@ -68,12 +68,13 @@ export async function loadBase(uid: string): Promise<Base | null> {
   return { me, role, roles: rs, members: list, companies: ok(companies), stores: ok(stores), memberCompanies: ok(mc), memberStores: ok(ms) } as Base;
 }
 /** 데이터베이스가 취소·변경·시험 알림을 받을 준비가 됐는지. 어플이 먼저 올라간 동안에는 그 단추를 감춘다 */
-export const server = { cancel: false };
+export const server = { cancel: false, /** 업무에 사진·링크 붙이기 */ clip: false };
 export async function loadTasks() {
-  const [l, c] = await Promise.all([db.rpc("task_summaries"), db.from("tasks").select("id").not("cancelled_at", "is", null).order("id", { ascending: false }).limit(500)]);
-  server.cancel = !!DEMO || !c.error;
+  const [l, k, c] = await Promise.all([db.rpc("task_summaries"), db.rpc("task_clip_counts"), db.from("tasks").select("id").not("cancelled_at", "is", null).order("id", { ascending: false }).limit(500)]);
+  server.cancel = !!DEMO || !c.error; server.clip = !!DEMO || !k.error;
+  const clips = new Map(((k.data ?? []) as { task_id: number; pics: number; links: number }[]).map((x) => [x.task_id, x]));
   const off = new Set((c.data ?? []).map((x) => x.id as number));   // 취소 표시는 못 읽어도 업무는 보인다
-  return (ok(l) as Task[]).map((t) => (off.has(t.id) ? { ...t, cancelled: true } : t));
+  return (ok(l) as Task[]).map((t) => { const x = clips.get(t.id); return { ...t, ...(off.has(t.id) && { cancelled: true }), ...(x && { pics: x.pics, links: x.links }) }; });
 }
 const toBrief = (b: (Omit<Brief, "items"> & { form: { items?: MenuItem[] } }) | null): Brief | null => { if (!b) return null; const { items = [], ...form } = b.form as Record<string, string> & { items?: MenuItem[] }; return { ...b, form: form as Record<string, string>, items }; };
 export async function loadDetail(id: number): Promise<Detail> {
@@ -97,6 +98,15 @@ export async function cancelTask(p_id: number) { ok(await db.rpc("cancel_task", 
 export async function restoreTask(p_id: number) { ok(await db.rpc("restore_task", { p_id })); }
 /** 마감, 촬영·방문 시각, 담당만 바꾼다 */
 export async function moveTask(p_id: number, p_due: string | null, p_visit: string | null, p_assignee: string | null) { ok(await db.rpc("move_task", { p_id, p_due, p_visit, p_assignee })); }
+/** 업무에 붙인 사진·파일(path)이나 링크(url) */
+export type Clip = { id: number; path: string | null; name: string; img: boolean; url: string | null; added_by: string; created_at: string };
+export const loadClips = async (id: number) => ok(await db.from("task_clips").select("id,path,name,img,url,added_by,created_at").eq("task_id", id).order("id")) as Clip[];
+export async function clipFile(task: number, uid: string, file: File) {
+  const f = await uploadFile(`task/${task}`, uid, file), r = await db.from("task_clips").insert({ task_id: task, ...f });
+  if (r.error) { await removeFile(f.path); ok(r); } return f;
+}
+export async function clipLink(task_id: number, url: string) { const r = await db.from("task_clips").insert({ task_id, url }); if (r.error?.code !== "23505") ok(r); }
+export async function unclip(c: Pick<Clip, "id" | "path">) { await touch(db.from("task_clips").delete().eq("id", c.id).select("id")); if (c.path) await removeFile(c.path); }
 export const removeTask = (id: number) => touch(db.from("tasks").delete().eq("id", id).select("id"));
 /** 업무·보고·비용의 대표 승인. status 0 대기, 1 승인, 2 반려. 이유는 요청한 사람과 담당자, 대표에게만 온다 */
 export type Approval = { kind: "task" | "report" | "cost"; ref: number; status: number; asked_by: string; asked_at: string; decided_at: string | null; reason: string; store_id: string | null; company_id: string | null; title: string };
@@ -213,15 +223,16 @@ export async function updateMember(p: { p_member: string; p_name: string; p_role
 
 // ── 파일 ─────────────────────────────────────────────
 export type Attached = { path: string; name: string; img: boolean };
-/** 사진은 줄이고 나머지는 그대로 올린다. dir는 room/<방>, store/<매장>, work/<나> */
+/** 사진은 줄이고 나머지는 그대로 올린다. dir는 room/<방>, store/<매장>, work/<나>, task/<업무> */
 export async function uploadFile(dir: string, uid: string, file: File): Promise<Attached> {
   const small = /^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) ? await shrink(file, 1600, 0.8).catch(() => null) : null;
   if (!small && file.size > 20 * 1024 * 1024) throw new Error("파일은 20MB까지 보낼 수 있어요.");
+  if (DEMO && small) return { path: await new Promise<string>((go) => { const x = new FileReader(); x.onload = () => go(String(x.result)); x.readAsDataURL(small); }), name: file.name, img: true };   // 예시에서는 이 창에만 남는다
   const ext = small ? "jpg" : (/\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1] ?? "bin").toLowerCase(), path = `${dir}/${uid}/${crypto.randomUUID()}.${ext}`;
   ok(await db.storage.from("files").upload(path, small ?? file, { contentType: small ? "image/jpeg" : file.type || "application/octet-stream" }));
   return { path, name: file.name.slice(-200), img: !!small };
 }
-export const removeFile = async (path: string) => { await db.storage.from("files").remove([path]); };
+export const removeFile = async (path: string) => { if (!DEMO) await db.storage.from("files").remove([path]); };
 export async function downloadUrl(f: Attached) { return (ok(await db.storage.from("files").createSignedUrl(f.path, 300, { download: f.name })) as { signedUrl: string }).signedUrl; }
 
 // ── 대화방 ───────────────────────────────────────────
@@ -286,7 +297,7 @@ export const createRoom = async (p_name: string, p_members: string[]) => ok(awai
 
 // ── 보고 ─────────────────────────────────────────────
 export type Part = "hall" | "kitchen" | "work";
-export type Item = { t: string; done?: boolean; /** 어떻게 됐는지 */ n?: string };
+export type Item = { t: string; done?: boolean; /** 어떻게 됐는지 */ n?: string; /** 붙인 사진·파일. 파일은 그날 보고의 files에 있고 여기에는 path만 */ f?: string[]; /** 붙인 링크 */ l?: string[] };
 export type ReportDetail = { [k: string]: unknown; items?: Item[]; /** 매장 보고 글 전체. 이것이 있으면 voc에는 목록에 보일 한 줄만 있다 */ text?: string; /** 붙인 링크 주소 */ links?: string[]; foreign?: Record<string, number> };
 export type ReportRow = {
   id: number; part: Part; store_id: string | null; day: string; author: string; sales: number | null; teams: number | null; foreign_teams: number | null; purchase: number | null; last_week: number | null; month_sales: number | null; month_purchase: number | null;

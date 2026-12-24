@@ -110,3 +110,25 @@ select pg_temp.no('이상한 이름 불가',$$select public.save_draft('x','{}',
 select pg_temp.be('대표'); select pg_temp.is('대표도 남의 임시저장 안 보임',(select count(*) from public.report_drafts),0::bigint);
 select pg_temp.be('점장'); select public.save_draft('hall|'||pg_temp.sid('대목')||'|2027-03-02',null,now()) \g /dev/null
 select pg_temp.is('버리면 지워짐',(select count(*) from public.report_drafts),0::bigint);
+
+-- 업무에 사진과 링크
+create function pg_temp.ck(t text) returns bigint language sql security definer as $$ select id from public.tasks where title=t $$;
+create function pg_temp.cp(t text,f text) returns text language sql as $$ select 'task/'||pg_temp.ck(t)||'/'||auth.uid()||'/'||f $$;
+create function pg_temp.clip(t text,f text) returns void language sql as $$ insert into storage.objects(bucket_id,name) values('files',pg_temp.cp(t,f)); insert into public.task_clips(task_id,path,name,img) values(pg_temp.ck(t),pg_temp.cp(t,f),f,true) $$;
+create function pg_temp.nc(t text) returns text language sql as $$ select (select count(*) from public.task_clips where task_id=pg_temp.ck(t))||'/'||(select count(*) from storage.objects where bucket_id='files' and name like 'task/'||pg_temp.ck(t)||'/%') $$;
+select pg_temp.be('마1'); select public.save_task(jsonb_build_object('store_id',pg_temp.sid('대목'),'kind','ad','title','붙임공개','shared',true)),public.save_task(jsonb_build_object('store_id',pg_temp.sid('대목'),'kind','ad','title','붙임비공개','shared',false)) \g /dev/null
+select pg_temp.clip('붙임공개','a.jpg'),pg_temp.clip('붙임비공개','a.jpg') \g /dev/null
+insert into public.task_clips(task_id,url) values(pg_temp.ck('붙임공개'),'https://example.com/a'); select pg_temp.is('붙인 수',(select pics||'/'||links from public.task_clip_counts() where task_id=pg_temp.ck('붙임공개')),'1/1');
+select pg_temp.is('붙여도 고친 시각은 그대로',(select edited_at from public.tasks where title='붙임공개'),null::timestamptz);
+select pg_temp.no('위험한 주소 불가',$$insert into public.task_clips(task_id,url) values(pg_temp.ck('붙임공개'),'javascript:alert(1)')$$);
+select pg_temp.no('다른 업무 경로 불가',$$insert into public.task_clips(task_id,path) values(pg_temp.ck('붙임공개'),pg_temp.cp('붙임비공개','b.jpg'))$$);
+select pg_temp.no('사진과 링크를 한 줄에 불가',$$insert into public.task_clips(task_id,path,url) values(pg_temp.ck('붙임공개'),pg_temp.cp('붙임공개','c.jpg'),'https://a.b')$$);
+select pg_temp.be('점장'); select pg_temp.is('점장은 공개 업무 것만',pg_temp.nc('붙임공개')||' '||pg_temp.nc('붙임비공개'),'2/1 0/0'); select pg_temp.clip('붙임공개','p.jpg') \g /dev/null
+select pg_temp.no('비공개 업무에 붙이기 불가',$$select pg_temp.clip('붙임비공개','p.jpg')$$); select pg_temp.no('남의 것 빼기 불가',$$delete from public.task_clips where added_by<>auth.uid()$$);
+select pg_temp.no('남의 폴더에 올리기 불가',$$insert into storage.objects(bucket_id,name) values('files','task/'||pg_temp.ck('붙임공개')||'/'||pg_temp.uid('마1')||'/x.jpg')$$);
+select pg_temp.be('타점주'); select pg_temp.is('다른 매장은 안 보임',pg_temp.nc('붙임공개'),'0/0'); select pg_temp.no('다른 매장은 못 붙임',$$select pg_temp.clip('붙임공개','q.jpg')$$);
+select pg_temp.be('마2'); select pg_temp.is('다른 회사 마케터 안 보임',pg_temp.nc('붙임공개'),'0/0'); select pg_temp.be('경'); select pg_temp.is('경리는 비용 없는 업무 것 안 보임',pg_temp.nc('붙임공개'),'0/0');
+select pg_temp.be('알바'); select pg_temp.no('알바는 못 붙임',$$select pg_temp.clip('붙임공개','q.jpg')$$);
+select pg_temp.be('마1'); delete from public.task_clips where added_by=pg_temp.uid('점장'); delete from storage.objects where name like 'task/%/p.jpg'; select pg_temp.is('담당 마케터는 남이 붙인 것도 정리',pg_temp.nc('붙임공개'),'2/1');
+select pg_temp.no('30개까지',$$insert into public.task_clips(task_id,url) select pg_temp.ck('붙임공개'),'https://example.com/'||g from generate_series(1,29) g$$);
+reset role; set role anon; select pg_temp.no('로그인 없이 붙임 불가','select * from public.task_clips'); reset role;

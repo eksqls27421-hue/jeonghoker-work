@@ -44,12 +44,12 @@ export function Reports({ reportId }: { reportId?: string }) {
 }
 
 function Card({ x, row }: { x: Report; row?: ReportRow }) {
-  const a = useApp(), note = noteOf(a, "report", x.id), who = nameOf(a, x.author), pics = x.files.filter((f) => f.img), rest = x.files.length - Math.min(3, pics.length), short = a.stores.find((s) => s.id === x.store_id)?.name.replace(/^(스케줄|샤브인서울|우나|더기와|공감) /, "");
+  const a = useApp(), note = noteOf(a, "report", x.id), who = nameOf(a, x.author), pics = x.files.filter((f) => f.img), rest = x.files.length - Math.min(3, pics.length), links = new Set([...(x.detail.links ?? []), ...(x.detail.items ?? []).flatMap((i) => i.l ?? [])]).size, short = a.stores.find((s) => s.id === x.store_id)?.name.replace(/^(스케줄|샤브인서울|우나|더기와|공감) /, "");
   return <article className="post"><header><span className={`face ${x.part === "work" ? "k-dm" : x.part === "hall" ? "k-store" : "k-group"}`} aria-hidden="true">{(short ?? who).slice(0, 2)}</span><div><h3><a href={`#/reports/${x.id}`}>{nameFor(a, x)}</a></h3><small>{x.part === "work" ? roleOf(a, x.author) : who} · {stampOf(x.created_at, x.updated_at)}</small></div><NoteTags n={note} /></header>
     {(x.sales !== null || x.purchase !== null) && <p className="nums1">{x.sales !== null && <b>매출 {won(x.sales)}</b>}{row && <Diff now={x.sales} was={row.last_week} />}{x.teams !== null && <span>{x.teams}팀</span>}{x.purchase !== null && <b>사입 {won(x.purchase)}</b>}</p>}
     <p className="words">{wordsOf(x)}</p>
     {pics.length > 0 && <div className="shots">{pics.slice(0, 3).map((f) => <Picture key={f.path} path={f.path} bucket="files" alt={f.name} />)}</div>}
-    <footer>{rest > 0 && <span>{pics.length ? `사진·파일 ${rest}개 더` : `파일 ${rest}개`}</span>}<span>댓글 {row?.comments ?? 0}</span>{(note?.seen ?? row?.checks ?? 0) > 0 ? <span><Bare n={note} fallback={row?.checks ?? 0} /></span> : <span>아직 확인 전</span>}</footer></article>;
+    <footer>{rest > 0 && <span>{pics.length ? `사진·파일 ${rest}개 더` : `파일 ${rest}개`}</span>}{links > 0 && <span>링크 {links}개</span>}<span>댓글 {row?.comments ?? 0}</span>{(note?.seen ?? row?.checks ?? 0) > 0 ? <span><Bare n={note} fallback={row?.checks ?? 0} /></span> : <span>아직 확인 전</span>}</footer></article>;
 }
 const Bare = ({ n, fallback }: { n: Parameters<typeof Seen>[0]["n"]; fallback: number }) => <>확인 {n?.seen || fallback}{n && n.emojis.length > 0 && ` ${[...new Set(n.emojis)].join("")}`}</>;
 
@@ -64,14 +64,14 @@ function ReportSheet({ id, onClose, onChanged, onEdit }: { id: number; onClose: 
   const nations = NATIONS.filter(([k]) => v.foreign?.[k]).map(([k, n]) => `${n} ${v.foreign![k]}팀`).join(", "), cut = splitSales(x.sales, v);
   const facts: [string, React.ReactNode][] = x.part === "work" ? [] : [["매출", x.sales !== null && <><b>{won(x.sales)}</b> {row && <Diff now={x.sales} was={row.last_week} />}</>], ["팀 수", x.teams !== null && `${x.teams}팀`], ["테이블 단가", x.sales && x.teams ? won(Math.round(x.sales / x.teams)) : null], ["카드", cut.card !== null && won(cut.card)], ["현금", cut.cash !== null && won(cut.cash)], ["배달", cut.delivery !== null && <>{won(cut.delivery)}{cut.apps && <small className="off"> {cut.apps}</small>}</>], ...TIMES.map(([k, n]) => [n, num(v[k]) !== null && won(v[k] as number)] as [string, React.ReactNode]),
     ["오늘 사입", x.purchase !== null && won(x.purchase)], ["이번 달 매출", x.part === "hall" && row?.month_sales ? won(row.month_sales) : null], ["이번 달 사입", x.part === "kitchen" && row?.month_purchase ? won(row.month_purchase) : null], ["외국인", nations], ...BOOKS.map((b) => [b.name, num(v[b.sum]) !== null && <Bookings d={v} b={b} />] as [string, React.ReactNode])];
-  const todo = <ul className="todo">{(v.items ?? []).map((i, n) => <li key={n}><span className={i.done ? "done" : ""}>{i.t}</span>{i.n && <Long text={i.n} />}</li>)}</ul>;
+  const todo = <ul className="todo">{(v.items ?? []).map((i, n) => <li key={n}><span className={i.done ? "done" : ""}>{i.t}</span>{i.n && <Long text={i.n} />}{!v.text && <Files list={x.files.filter((f) => i.f?.includes(f.path))} />}<LinkList list={i.l ?? []} /></li>)}</ul>, tied = v.text ? [] : (v.items ?? []).flatMap((i) => i.f ?? []);
   return (
     <Sheet label={title} onClose={onClose}>
       <header className="head sm"><div><h1>{title}</h1><p className="sumline">{fmtDay(x.day)} · {nameOf(a, x.author)} · {stampOf(x.created_at, x.updated_at)}</p></div><button onClick={onClose}>닫기</button></header>
       {facts.some(([, y]) => y) && <dl>{facts.filter(([, y]) => y).map(([k, y]) => <div key={k} className="pair"><dt>{k}</dt><dd>{y}</dd></div>)}</dl>}
       {v.text ? (sectionsOf(v.text)?.map((y, n) => <section key={n} className="part">{y.name && <h3>{y.name}</h3>}<Long text={y.body} max={3000} /></section>) ?? <Long text={v.text} max={3000} />) : x.part !== "work" && TEXTS[x.part].filter(([k]) => v[k]).map(([k, name]) => <section key={k} className="part"><h3>{name}</h3><Long text={String(v[k])} max={3000} /></section>)}
       {x.part === "work" && (v.items ?? []).length > 0 && (v.text ? <Fold title="할 일" sum={`${v.items!.length}개 중 ${v.items!.filter((i) => i.done).length}개 끝`}>{todo}</Fold> : todo)}{x.part === "work" && !v.text && typeof v.note === "string" && v.note && <Long text={v.note} />}
-      <Files list={x.files} /><LinkList list={v.links ?? []} />
+      <Files list={x.files.filter((f) => !tied.includes(f.path))} /><LinkList list={[...new Set([...(v.links ?? []), ...(v.text ? (v.items ?? []).flatMap((i) => i.l ?? []) : [])])]} />
       <div className="btns gap">{mayEdit && <button onClick={() => { onClose(); onEdit({ part: x.part, store: x.store_id ?? "", day: x.day }); }}>고치기</button>}</div>
       <Approve kind="report" id={id} ask={mine} />
       <Marks kind="report" id={id} author={x.author} />

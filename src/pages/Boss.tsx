@@ -3,7 +3,7 @@ import { loadBoards, loadNumbers, type Board, type Numbers, type Task } from "..
 import { pet, type Voc } from "../boards";
 import { addDays, fmtDay, inCo, isLate, man, myCompanies, STATUS, today, useApp, VIA } from "../lib";
 import { byFirst, noteOf, Seen, taskRank, TaskTags } from "../marks";
-import { Asked, Fold } from "../ui";
+import { ClipNote, Asked, Fold } from "../ui";
 import { Diff, pickers, SalesRank } from "./Numbers";
 
 /** 대표·팀장 홈의 맨 위: 어제 매출, 오늘 예약, 확인할 리뷰, 승인 대기 네 칸과 어제 매출 순위 */
@@ -29,7 +29,7 @@ export function StoreTodos({ items, title = "매장별 할 일" }: { items: Task
   const a = useApp(), [empty, setEmpty] = useState(false);
   const groups = [...a.stores.filter((s) => s.active && inCo(a, s.company_id)).map((s) => ({ id: s.id, name: s.name, l: items.filter((t) => t.store_id === s.id) })), ...myCompanies(a).filter((c) => inCo(a, c.id)).map((c) => ({ id: c.id, name: c.id === "wefun" ? "위펀 거래처" : `${c.name} 공통`, l: items.filter((t) => !t.store_id && t.company_id === c.id) }))]
     .map((g) => ({ ...g, l: g.l.filter((t) => !t.cancelled) })).map((g) => ({ ...g, left: g.l.filter((t) => t.status < 3).sort(byFirst(a)), done: g.l.filter((t) => t.status === 3 && !t.cancelled), late: g.l.filter(isLate).length, top: Math.max(0, ...g.l.map((t) => taskRank(a, t))) })), has = groups.filter((g) => g.l.length).sort((x, y) => y.top - x.top || y.late - x.late || y.left.length - x.left.length), none = groups.filter((g) => !g.l.length);
-  const row = (t: Task) => <button key={t.id} className={t.status === 3 ? "row fin" : "row"} onClick={() => a.open(t.id)}><span className={`dot s${t.status}`} aria-label={STATUS[t.status]} /><span className="rowt"><b>{t.title}</b><small>{t.status === 3 ? "완료" : <>{STATUS[t.status]} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span></>}<Seen n={noteOf(a, "task", t.id)} /></small><Asked t={t} /></span><TaskTags t={t} /></button>;
+  const row = (t: Task) => <button key={t.id} className={t.status === 3 ? "row fin" : "row"} onClick={() => a.open(t.id)}><span className={`dot s${t.status}`} aria-label={STATUS[t.status]} /><span className="rowt"><b>{t.title}</b><small>{t.status === 3 ? "완료" : <>{STATUS[t.status]} · <span className={isLate(t) ? "late" : ""}>{isLate(t) ? "마감 지남 " : "마감 "}{fmtDay(t.due)}</span></>}<ClipNote pics={t.pics} links={t.links} /><Seen n={noteOf(a, "task", t.id)} /></small><Asked t={t} /></span><TaskTags t={t} /></button>;
   const late = has.reduce((n, g) => n + g.late, 0), left = has.reduce((n, g) => n + g.left.length, 0);
   return <section className="panel todos"><header className="head sm"><div><h2>{title}</h2><p className="hint">남은 일 {left}건{late > 0 && <> · <span className="late">늦은 일 {late}건</span></>} · 완료는 최근 2주</p></div></header>
     {has.map((g) => <Fold key={g.id} title={g.name} sum={<>{g.top > 1 && <em className="tag hot">중요</em>}{g.top % 2 === 1 && <em className="tag new">새 글</em>}{g.late > 0 && <em className="tag">늦음 {g.late}</em>}<progress aria-hidden="true" value={g.done.length} max={g.l.length} />완료 {g.done.length}/{g.l.length}</>}>{g.left.map(row)}{g.done.map(row)}</Fold>)}

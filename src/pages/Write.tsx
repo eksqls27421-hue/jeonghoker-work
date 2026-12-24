@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { dropDraft, findReport, keepDraft, loadDrafts, myWork, saveReport, type Draft, type Item, type ReportDetail } from "../api";
+import { dropDraft, findReport, keepDraft, loadDrafts, myWork, saveReport, server, type Attached, type Draft, type Item, type ReportDetail } from "../api";
 import { BOOKS, dayKey, fmtDay, fmtTime, NATIONS, NUMBERS, PART, TEXTS, TIMES, today, useApp, won, writeDay } from "../lib";
 import { fillNumbers, totalSales } from "./Numbers";
 import { useStores } from "./Shops";
@@ -11,6 +11,7 @@ export type Target = { part: "hall" | "kitchen" | "work"; store: string; day: st
 const keyOf = (t: Target) => `${t.part}|${t.store}|${t.day}`, targetOf = (k: string): Target => { const [part, store, day] = k.split("|"); return { part: part as Target["part"], store, day }; };
 const FRAME = { hall: "1. VOC\n\n2. 매장 운영\n\n3. 시설\n\n4. 근무 인원\n", kitchen: "1. 주방 운영\n\n2. 시설·위생\n\n3. 메뉴\n\n4. 근무 인원\n" };
 const CUTS = ["card", "cash", "delivery"];
+const tied = (items: Item[] = [], files: Attached[]) => files.filter((f) => items.some((i) => i.f?.includes(f.path)));
 const listText = (l: Item[]) => l.map((i) => `${i.done ? "✅ " : "- "}${i.t}${i.n ? `\n${i.n}` : ""}`).join("\n");
 
 /** 쓰다 만 보고. 누르면 이어서 쓴다 */
@@ -32,7 +33,7 @@ export function Write({ first, onClose, onSaved }: { first?: Target; onClose: ()
 type Body = Draft["body"];
 /** 글 하나와 사진이면 끝. 매출과 팀 수는 글에서 읽고, 없으면 두 칸만 적는다. 쓰는 동안 저절로 임시저장된다 */
 function Paper({ t, onClose, onSaved }: { t: Target; onClose: () => void; onSaved: () => void }) {
-  const a = useApp(), { part, store, day } = t, key = keyOf(t), uid = a.me.id, hall = part === "hall", shop = part !== "work", num = (x: string) => (shop ? readNumbers(x, part as "hall" | "kitchen") : {});
+  const max = t.part === "work" && server.clip ? 30 : 10, a = useApp(), { part, store, day } = t, key = keyOf(t), uid = a.me.id, hall = part === "hall", shop = part !== "work", num = (x: string) => (shop ? readNumbers(x, part as "hall" | "kitchen") : {});
   const [id, setId] = useState<number | null>(null), [f, setF] = useState<Body>(), [base, setBase] = useState<Body>(), [todo, setTodo] = useState<Item[]>([]), [busy, setBusy] = useState(false), [bad, setBad] = useState(false), [fix, setFix] = useState(false), [kept, setKept] = useState(""), [sure, setSure] = useState(false), wait = useRef<{ timer: ReturnType<typeof setTimeout>; v: Body } | null>(null), flying = useRef<Promise<unknown>>(Promise.resolve()), [where, setWhere] = useState<"all" | "here">("all");
   useEffect(() => {
     let on = true;
@@ -42,7 +43,9 @@ function Paper({ t, onClose, onSaved }: { t: Target; onClose: () => void; onSave
       if (shop) { NUMBERS.forEach((k) => { n[k] = s(d[k]); }); NATIONS.forEach(([k]) => { n["f_" + k] = s(d.foreign?.[k]); }); if (!n.sales && CUTS.some((k) => n[k])) n.sales = String(totalSales(n)); }
       // 칸이 나뉘어 있던 예전 보고는 제목을 붙여 글 하나로 잇는다
       const old = d.text ?? (shop ? TEXTS[part as "hall" | "kitchen"].filter(([k]) => d[k]).map(([k, name], i) => `${i + 1}. ${name}\n${d[k]}`).join("\n\n") : String(d.note ?? "")), now: Body = { text: old, n, own: Object.keys(n).filter((k) => n[k]), files: r?.files ?? [], links: d.links ?? [] };
-      setId(r?.id ?? null); setTodo(d.items ?? []); setBase(now); setF(draft ? { ...now, ...draft.body, n: { ...n, ...draft.body.n } } : !shop && !old.trim() && d.items?.length ? { ...now, text: listText(d.items) } : now); setKept(draft?.at ?? "");
+      // 쓰는 사이 할 일에 새로 붙인 파일도 함께 올라가게 한다
+      const add = draft ? tied(d.items, now.files).filter((x) => !draft.body.files.some((y) => y.path === x.path)) : [];
+      setId(r?.id ?? null); setTodo(d.items ?? []); setBase(now); setF(draft ? { ...now, ...draft.body, n: { ...n, ...draft.body.n }, files: [...draft.body.files, ...add] } : !shop && !old.trim() && d.items?.length ? { ...now, text: listText(d.items) } : now); setKept(draft?.at ?? "");
     }, () => on && setBad(true));
     return () => { on = false; };
   }, [key, part, day, store, uid, shop]);
@@ -67,7 +70,7 @@ function Paper({ t, onClose, onSaved }: { t: Target; onClose: () => void; onSave
     const total = Object.values(foreign).reduce((x, y) => x + y, 0); if (total) detail.foreign = foreign; if (f.links?.length) detail.links = f.links;
     const done = await a.quick(async () => {
       if (shop) return saveReport(id, { part, day, store_id: store }, { sales: hall ? val("sales") : null, teams: hall ? val("teams") : null, foreign_teams: hall ? total : null, purchase: hall ? null : val("purchase"), detail, files: f.files });
-      const x = await myWork(uid, day); return saveReport(x?.id ?? null, { part, day }, { detail: { ...detail, ...(x?.detail.items && { items: x.detail.items }) }, files: f.files });   // 그사이 체크한 할 일은 그대로 둔다
+      const x = await myWork(uid, day); return saveReport(x?.id ?? null, { part, day }, { detail: { ...detail, ...(x?.detail.items && { items: x.detail.items }) }, files: [...f.files, ...tied(x?.detail.items, x?.files ?? []).filter((y) => ![...f.files, ...base!.files].some((z) => z.path === y.path))].slice(0, max) });   // 그사이 체크하거나 붙인 할 일은 그대로 둔다
     }, "보고를 올렸어요.");
     if (done) { await forget(); onSaved(); } else setBusy(false);
   };
@@ -84,12 +87,12 @@ function Paper({ t, onClose, onSaved }: { t: Target; onClose: () => void; onSave
       {!f.text.trim() && (shop ? <button type="button" className="link wide left0" onClick={() => write(FRAME[part as "hall" | "kitchen"])}>양식 넣기</button> : todo.length > 0 && <button type="button" className="link wide left0" onClick={() => write(listText(todo))}>오늘 할 일 {todo.length}개 넣기</button>)}
       {!shop ? null : seen ? <div className="readout wide"><span>{told.map((x) => <em key={x} className="tag">{x}</em>)}</span><button type="button" className="link" onClick={() => setFix(true)}>고치기</button></div>
         : hall ? <>{N({ k: "sales", label: "총 매출(원)", req: true })}{N({ k: "teams", label: "팀 수(건)", req: true })}</> : N({ k: "purchase", label: "오늘 사입(원)" })}
-      <Attach dir={shop ? `store/${store}` : `work/${uid}`} uid={uid} list={f.files} keep={base?.files} onChange={(files) => set({ ...f, files })} label="사진·파일 붙이기" />
+      <Attach dir={shop ? `store/${store}` : `work/${uid}`} uid={uid} list={f.files} max={max} keep={base?.files} onChange={(files) => set({ ...f, files })} label="사진·파일 붙이기" />
       <More title={hall ? "더 적기" : "링크"} sum={more || (f.links?.length ? `${f.links.length}개` : hall ? "카드, 현금, 예약, 외국인, 링크" : "시트, 문서 주소")}>
         {hall && <><p className="hint wide">매출 나눠 적기</p>{N({ k: "card", label: "카드" })}{N({ k: "cash", label: "현금" })}{N({ k: "delivery", label: "배달" })}{TIMES.map(([k, n]) => N({ k, label: n }))}
           <p className="hint wide">예약</p>{BOOKS.map((b) => <Fragment key={b.sum}>{N({ k: b.sum, label: `${b.name}(건)` })}{N({ k: b.people, label: "인원(명)" })}</Fragment>)}
           <p className="hint wide">외국인 팀 수</p>{NATIONS.map(([k, n]) => N({ k: "f_" + k, label: n }))}</>}
-        <AddLink list={f.links ?? []} onChange={(links) => set({ ...f, links })} /></More>
+        {todo.some((i) => i.l?.length) && <p className="hint wide">오늘 할 일에 붙인 링크 {todo.reduce((n, i) => n + (i.l?.length ?? 0), 0)}개도 보고에 같이 보여요.</p>}<AddLink list={f.links ?? []} onChange={(links) => set({ ...f, links })} /></More>
       <div className="sendbar wide"><p className="hint" role="status">{!kept ? "쓰는 동안 저절로 임시저장돼요." : `${dayKey(kept) === today() ? "" : fmtDay(dayKey(kept)) + " "}${new Date(kept).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit" })} 임시저장됨${where === "here" ? " (이 기기에만)" : ""}`}{kept && (sure ? <> · <button type="button" className="link late" onClick={() => { const b = base!; void forget().then(() => { setF(b); setSure(false); }); }}>쓰던 글 버리기</button> <button type="button" className="link" onClick={() => setSure(false)}>그만두기</button></> : <> · <button type="button" className="link" onClick={() => setSure(true)}>처음부터</button></>)}</p>
         <div className="btns"><button type="button" disabled={busy || same} onClick={() => void a.quick(push, "임시저장했어요. 보고 화면에서 이어 쓸 수 있어요.").then(onClose)}>임시저장</button><button className="main" disabled={busy || (!hall && !f.text.trim() && !f.files.length && !f.n.purchase)}>{busy ? "올리는 중" : id ? "고친 내용 올리기" : "올리기"}</button></div></div></form>;
 }

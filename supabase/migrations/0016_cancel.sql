@@ -142,3 +142,38 @@ begin
   perform private.notify(array[auth.uid()],'시험 알림','이 창이 보이면 알림이 잘 켜진 거예요','me'); return n;
 end $$;
 revoke execute on function public.save_goal, public.ping_me from public, anon, authenticated; grant execute on function public.save_goal, public.ping_me to authenticated;
+
+-- 업무마다 붙이는 사진·파일과 링크. 그 업무를 볼 수 있는 사람까지만 보인다
+create table public.task_clips(id bigint generated always as identity primary key, task_id bigint not null references public.tasks on delete cascade,
+  path text unique, name text not null default '' check (char_length(name)<=200), img boolean not null default false, url text check (url ~ '^https?://' and char_length(url)<=2000),
+  added_by uuid not null default auth.uid() references public.members, created_at timestamptz not null default now(),
+  check ((path is null)<>(url is null)), check (path is null or path ~ ('^task/'||task_id||'/'||added_by||'/[^/]+$')), unique(task_id,url));
+create index on public.task_clips(added_by);
+create function private.clips(p_task bigint) returns boolean language sql stable security definer set search_path='' as
+$$ select private.on_duty() and private.sees(p_task) and (private.has('can_create') or exists(select 1 from public.tasks t where t.id=p_task and auth.uid() in (t.assignee,t.created_by))) $$;
+create function private.clip_task(p text) returns bigint language sql immutable set search_path='' as $$ select substring(p from '^task/(\d{1,18})/')::bigint $$;
+alter table public.task_clips enable row level security;
+create policy r on public.task_clips for select to authenticated using (private.sees(task_id));
+create policy c on public.task_clips for insert to authenticated with check (added_by=(select auth.uid()) and private.clips(task_id));
+create policy d on public.task_clips for delete to authenticated using (private.clips(task_id) and (added_by=(select auth.uid()) or private.judges(task_id)));
+revoke all on public.task_clips from anon, authenticated; grant select, delete, insert(task_id,path,name,img,url) on public.task_clips to authenticated;
+create function private.clip_changed() returns trigger language plpgsql security definer set search_path='' as $$
+declare v bigint := coalesce(new.task_id,old.task_id);
+begin
+  if tg_op='INSERT' then perform 1 from public.tasks where id=v for update; if (select count(*) from public.task_clips where task_id=v)>30 then raise exception '업무 하나에 30개까지 붙일 수 있어요'; end if; end if;
+  -- 보고 있는 다른 화면도 새로 고쳐지게 한다
+  perform set_config('app.order','1',true); update public.tasks set updated_at=now() where id=v; perform set_config('app.order','',true); return null;
+end $$;
+create trigger changed after insert or delete on public.task_clips for each row execute function private.clip_changed();
+create function public.task_clip_counts() returns table(task_id bigint,pics int,links int) language sql stable set search_path='' as
+$$ select c.task_id,count(c.path)::int,count(c.url)::int from public.task_clips c where exists(select 1 from public.tasks t where t.id=c.task_id and (t.status<3 or t.done_at>now()-interval '60 days')) group by c.task_id order by c.task_id desc $$;
+create policy clips_r on storage.objects for select to authenticated using (bucket_id='files' and private.sees(private.clip_task(name)));
+create policy clips_c on storage.objects for insert to authenticated with check (bucket_id='files' and name ~ ('^task/\d{1,18}/'||(select auth.uid())||'/[^/]+$') and private.clips(private.clip_task(name)));
+create policy clips_d on storage.objects for delete to authenticated using (bucket_id='files' and private.judges(private.clip_task(name)));
+revoke execute on function private.clips, private.clip_task, private.clip_changed, public.task_clip_counts from public, anon, authenticated;
+grant execute on function private.clips, private.clip_task, public.task_clip_counts to authenticated;
+-- 할 일 줄마다 붙인 사진은 그날 보고의 파일로 담긴다. 줄이 여러 개라 30개까지
+do $do$ declare n text; begin
+  select conname into strict n from pg_constraint where conrelid='public.reports'::regclass and contype='c' and pg_get_constraintdef(oid) like '%jsonb_array_length(files)%';
+  execute format('alter table public.reports drop constraint %I, add constraint reports_files_check check (jsonb_typeof(files)=''array'' and jsonb_array_length(files)<=30)',n);
+end $do$;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { askShoot, loadDetail, markRead, patchTask, removeTask, loadCards, taskDoers, type Doer, saveForm, saveMemo, saveTask, send, stepTask, uploadDesign, say, type Channel, type Detail, type MenuItem, type Task } from "../api";
+import { askShoot, loadDetail, markRead, patchTask, removeTask, loadCards, taskDoers, type Doer, saveForm, saveMemo, saveTask, send, server, stepTask, uploadDesign, say, type Channel, type Detail, type MenuItem, type Task } from "../api";
 import { addDays, canMove, CHANNEL, channelsOf, COST, fmtDay, fmtTime, fromLocal, isLate, KIND, manages, myCompanies, askedOf, doerOf, nameOf, orderWord, place, PRIORITY, stampOf, stateOf, STATUS, telText, today, toLocal, useApp, whoIs, won } from "../lib";
 import { Fold, Long, Notice, Picture, Sheet, Tag, useDrop } from "../ui";
 import { answersOf, formOf, FORMS, itemText, MAKES, makesOf, readForm, SHORT, split, titleOf, type Answers } from "../forms";
@@ -12,6 +12,7 @@ import { useOrder } from "../order";
 import { PayAction } from "./More";
 import { ShareFinal } from "./Finals";
 import { ShootPlanBox } from "./ShootPlan";
+import { ClipBox, HoldClips, putHeld, type Held } from "./Clips";
 import { PendingPhotos, putPending, shortOf, TaskPhotos, type Pending, type Start } from "./Photos";
 
 export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void; onEdit: (d: Detail) => void }) {
@@ -38,6 +39,7 @@ export function TaskSheet({ t, onClose, onEdit }: { t: Task; onClose: () => void
           {judge && <>{t.store_id && <label className="ck"><input type="checkbox" checked={t.shared} onChange={(e) => a.run(() => patchTask(t.id, { shared: e.target.checked }), t.shared ? "매장에 숨겼어요." : "이제 매장에도 보여요.")} />매장에 공개</label>}
             <div className="btns"><button onClick={() => onEdit(d)}>내용 수정</button>{r.see_all && <Remove t={t} onDone={onClose} />}</div></>}
         </Fold>
+        <ClipBox t={t} />
         <Memo key={"m" + t.id} id={t.id} was={d.memo} reload={load} />
         {t.kind === "design" && r.can_art && <><Art t={t} d={d} judge={judge} />{d.brief?.form.type === "menu" && <><MenuText t={t} saved={d.brief.items} reload={load} /></>}{formOf(d.brief?.form.type).photos.map((p) => <TaskPhotos key={p.slot} {...p} t={t} d={d} reload={load} />)}</>}
         {t.amount !== null && <Fold title="비용" sum={`${won(t.amount)} · ${COST[t.cost_status!]}`}><dl><dt>받는 곳</dt><dd>{t.payee || "미정"}</dd></dl><div className="btns"><PayAction t={t} /></div></Fold>}
@@ -138,6 +140,7 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
     const shop = x.shop && storeIn(x.shop, myStores); pickForm(x.id); setAsk({ ...ask, ...x.v }); if (shop && !edit) setF((y) => ({ ...y, place: shop.id })); setPaste(null);
     void a.quick(async () => {}, `‘${formOf(x.id).name}’ 칸을 채웠어요. 확인해 주세요.`);
   };
+  const [held, setHeld] = useState<Held>({ files: [], links: [] }), clip = !edit && server.clip;
   const [warn, setWarn] = useState(""), [more, setMore] = useState(edit), brief = !more, shown = (k: string) => !brief || SHORT.includes(k);
   // 연락처는 내 정보에 적어둔 것으로 채운다. 고칠 수 있다
   const uid = a.me.id;
@@ -156,11 +159,11 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
     let id = 0, miss = "";
     setBusy(true);
     const done = await a.run(async () => {
-      id = await saveTask(p);
+      id = await saveTask(p); const lost = clip ? await putHeld(id, a.me.id, held) : ""; miss = lost;
       if (!design) return;
       await saveForm(id, parts.form, fid === "menu" ? items.filter((m) => m.name.trim()).map((m) => ({ ...m, name: m.name.trim(), price: m.price.replace(/\D/g, "") ? Number(m.price.replace(/\D/g, "")) : null, ing: m.ing.trim() })) : []).catch(() => { miss = "저장했지만 양식 일부가 빠졌어요. ‘내용 수정’에서 다시 적어주세요."; });
       if (shoot && !edit) await askShoot(id, fromLocal(when)).catch((e) => { miss = `요청은 보냈지만 날짜가 빠졌어요. (${say(e)})`; });
-      miss = (await putPending(id, a.me.id, pics.filter((x) => form.photos.some((y) => y.slot === x.slot)))) || miss;
+      miss = (await putPending(id, a.me.id, pics.filter((x) => form.photos.some((y) => y.slot === x.slot)))) || miss || lost;
     }, edit ? "저장했어요." : store ? "본사에 요청을 보냈어요." : "업무를 추가했어요.");
     setBusy(false);
     if (done) { start?.then?.(); onClose(); a.open(id); if (miss) await a.quick(async () => { throw new Error(miss); }); }
@@ -190,8 +193,9 @@ export function TaskForm({ t, d, start, onClose }: { t?: Partial<Task>; d?: Deta
         {store ? !(design && brief) && !shoot && <label className="wide">자세한 내용<textarea rows={3} maxLength={4000} value={f.message} onChange={set("message")} /></label> : !edit && more && <label className="wide"><span>내 메모 <small className="off">나만 보여요</small></span><textarea rows={3} maxLength={5000} value={f.memo} onChange={set("memo")} /></label>}
         {!store && more && manages(a) && (paid ? <p className="hint wide">지급이 끝난 비용은 바꿀 수 없어요.</p> : <><label>비용(원)<input type="number" min="1" step="1" inputMode="numeric" placeholder="없으면 비워두세요" value={f.amount} onChange={set("amount")} /></label><label>받는 곳<input maxLength={80} value={f.payee} onChange={set("payee")} /></label></>)}
         {!store && more && !isCo && <label className="ck wide"><input type="checkbox" checked={f.shared} onChange={(e) => setF({ ...f, shared: e.target.checked })} />매장에 공개</label>}
+        {clip && (!design || more) && <HoldClips v={held} onChange={setHeld} />}
         {brief && (!store || (design && form.fields.some((q) => !shown(q.k)))) && <button type="button" className="link wide left0" onClick={() => setMore(true)}>{store || r.see_design ? "더 자세히 적기 (선택)" : "더 적기: 중요도, 메모, 비용, 매장 공개 (선택)"}</button>}
-        <button className="main wide" disabled={busy}>{busy ? (pics.length ? "사진 올리는 중" : "저장하는 중") : edit ? "저장" : store ? "요청 보내기" : "추가하기"}</button>
+        <button className="main wide" disabled={busy}>{busy ? (pics.length + held.files.length ? "사진 올리는 중" : "저장하는 중") : edit ? "저장" : store ? "요청 보내기" : "추가하기"}</button>
       </form>{warn && <Notice title="아직 저장할 수 없어요" text={warn} acts={[["사진 더 넣기", () => setWarn("")]]} />}</Sheet>
   );
 }
