@@ -14,7 +14,7 @@ nav{background:var(--card);padding:22px 14px;display:flex;flex-direction:column;
 nav a{display:flex;justify-content:space-between;align-items:center;min-height:46px;padding:0 14px;border-radius:14px;color:var(--mute);text-decoration:none;font-weight:600}nav a:hover{color:var(--ink)}nav a[aria-current]{background:var(--main);color:var(--onmain)}
 .count{background:#ff7d97;color:#23264a;border-radius:99px;font-size:13px;font-weight:700;min-width:22px;text-align:center;padding:0 6px;flex:none}
 .myself{margin-top:auto;font-size:14px;color:var(--mute);padding:14px 8px 0;display:grid;gap:8px}.mobileme{display:none}
-main{overflow:auto;padding:30px clamp(16px,3.4vw,46px) 60px}main>*{max-width:1180px;margin-inline:auto}
+main{overflow:auto;--side:clamp(16px,3.4vw,46px);padding:30px max(var(--side),50% - 590px) 60px}main:has(.talk){padding-inline:var(--side)}main>*{max-width:1180px;margin-inline:auto}
 .head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:22px}.head.sm{align-items:flex-start;flex-wrap:nowrap;margin-bottom:10px}.head.sm>button{flex:none}
 h1{font-size:clamp(25px,3vw,34px);line-height:1.2;letter-spacing:-.03em;margin:0;font-weight:800}.sheet h1{font-size:25px}h2{font-size:18px;margin:0 0 10px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(172px,1fr));gap:14px;margin-bottom:18px}
